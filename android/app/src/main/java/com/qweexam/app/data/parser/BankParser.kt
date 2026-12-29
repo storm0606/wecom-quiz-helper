@@ -1,6 +1,10 @@
 package com.qweexam.app.data.parser
 
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 
 /** 手动列映射界面用的列角色 */
 object ColumnRoles {
@@ -97,6 +101,9 @@ object BankParser {
             if (m != null) {
                 opts[m.groupValues[1].uppercase()] = pp.substring(m.range.last + 1).trim()
             } else {
+                // v2.8 修复：无前缀分段只取尚未占用的字母，避免覆盖已解析的显式前缀选项
+                while (next <= 'F' && opts.containsKey(next.toString())) next++
+                if (next > 'F') continue
                 opts[next.toString()] = pp
                 next++
             }
@@ -152,10 +159,13 @@ object BankParser {
         return out
     }
 
-    /** 无题型列时，根据答案/选项推断题型 */
+    /** 无题型列（或题型列值无法识别）时，根据答案/选项推断题型 */
     fun inferQtype(qtypeRaw: String?, answer: String?, options: Map<String, String>): QuestionType {
-        val qt = qtypeRaw?.trim() ?: ""
-        if (qt.isNotEmpty()) return QuestionType.from(qt) ?: QuestionType.UNKNOWN
+        val qt = qtypeRaw?.trim().orEmpty()
+        if (qt.isNotEmpty()) {
+            // v2.8：显式题型无法识别（如“不定项选择”“其他”）时继续按答案/选项推断，而不是直接 UNKNOWN
+            QuestionType.from(qt)?.let { return it }
+        }
         if (options.isEmpty()) {
             return if (normalizeAnswer(answer) in JUDGE_WORDS) QuestionType.JUDGE else QuestionType.SHORT
         }
@@ -168,11 +178,36 @@ object BankParser {
 
     // ---------- 表头/列映射 ----------
 
+    private fun normalizeHeaderName(name: String): String =
+        name.trim().replace(" ", "").replace("　", "")
+
+    private val OPTION_HEADER_RE = Regex("^选项[A-Fa-f]$")
+
+    private fun isAliasHeaderCell(name: String): Boolean {
+        val n = normalizeHeaderName(name)
+        if (n.isEmpty()) return false
+        return COL_ALIASES.values.any { n in it } || OPTION_HEADER_RE.matches(n)
+    }
+
+    /**
+     * 查找表头行（v2.8 收紧）：至少 2 个单元格是已知表头别名（整格匹配）才判定为表头。
+     * 避免无表头题库中某数据行题干/答案含“题目/答案”等词被误判为表头，导致丢题或报错。
+     */
     fun findHeaderRow(rows: List<List<String>>): Int? {
         for ((i, row) in rows.withIndex()) {
-            val joined = row.joinToString("")
-            if (listOf("题型", "题目", "答案").any { it in joined }) return i
+            var hits = 0
+            for (cell in row) if (isAliasHeaderCell(cell)) hits++
+            if (hits >= 2) return i
         }
+        return null
+    }
+
+    /** 表头文字按列角色匹配（自动识别与多 sheet 映射兼容性检查共用） */
+    private fun headerRole(name: String): String? {
+        val n = normalizeHeaderName(name)
+        if (n.isEmpty()) return null
+        COL_ALIASES.entries.firstOrNull { (_, aliases) -> n in aliases }?.let { return it.key }
+        if (OPTION_HEADER_RE.matches(n)) return "选项${n.last().uppercaseChar()}"
         return null
     }
 
@@ -184,10 +219,7 @@ object BankParser {
             val names = rows[headerIdx].map { it.trim() }
             return (0 until ncols).map { i ->
                 val name = names.getOrElse(i) { "" }
-                val role = COL_ALIASES.entries.firstOrNull { (_, aliases) -> name in aliases }?.key
-                    ?: ('A'..'F').firstOrNull { name.replace(" ", "") == "选项$it" }
-                        ?.let { "选项$it" }
-                    ?: ColumnRoles.IGNORE
+                val role = headerRole(name) ?: ColumnRoles.IGNORE
                 ColumnRole(name.ifEmpty { "列${i + 1}" }, role)
             }
         }
@@ -217,7 +249,7 @@ object BankParser {
                 dataStart = headerIdx + 1
                 for ((role, aliases) in COL_ALIASES) {
                     for ((i, name) in headerNames.withIndex()) {
-                        if (name in aliases) {
+                        if (normalizeHeaderName(name) in aliases) {
                             roleToIdx[role] = i
                             break
                         }
@@ -225,7 +257,7 @@ object BankParser {
                 }
                 for (l in 'A'..'F') {
                     for ((i, name) in headerNames.withIndex()) {
-                        if (name.replace(" ", "") == "选项$l") {
+                        if (normalizeHeaderName(name) == "选项$l") {
                             roleToIdx["选项$l"] = i
                             break
                         }
@@ -292,30 +324,81 @@ object BankParser {
 
     fun parseXlsx(data: ByteArray): List<List<String>> = XlsxParser.parse(data)
 
+    fun parseXlsxAll(data: ByteArray): List<List<List<String>>> = XlsxParser.parseAll(data)
+
     fun parseXls(data: ByteArray): List<List<List<String>>> = XlsParser.parse(data)
 
     fun parseDocxTables(data: ByteArray): List<List<List<String>>> = DocxParser.parseTables(data)
 
-    /** 解析出原始二维表（用于预览/列映射）；.xls 多 sheet 取行数最多的工作表 */
+    /**
+     * CSV 文本解码（v2.8）：优先 UTF-8（支持 BOM）；非法 UTF-8 字节回退 GB18030，
+     * 兼容 Excel 另存的中文 CSV（GBK/GB18030），避免整表乱码导致匹配全 miss。
+     */
+    fun decodeCsvBytes(data: ByteArray): String {
+        if (data.size >= 3 && data[0] == 0xEF.toByte() && data[1] == 0xBB.toByte() && data[2] == 0xBF.toByte()) {
+            return String(data, 3, data.size - 3, Charsets.UTF_8)
+        }
+        if (data.size >= 2 && data[0] == 0xFF.toByte() && data[1] == 0xFE.toByte()) {
+            return String(data, 2, data.size - 2, Charsets.UTF_16LE)
+        }
+        if (data.size >= 2 && data[0] == 0xFE.toByte() && data[1] == 0xFF.toByte()) {
+            return String(data, 2, data.size - 2, Charsets.UTF_16BE)
+        }
+        return try {
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            decoder.decode(ByteBuffer.wrap(data)).toString()
+        } catch (e: CharacterCodingException) {
+            String(data, Charset.forName("GB18030"))
+        }
+    }
+
+    /** 解析出原始二维表（用于预览/列映射）；多工作表取行数最多的一个 */
     fun parseRows(fileName: String, data: ByteArray): List<List<String>> {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return when (ext) {
             "xlsx" -> parseXlsx(data)
             "xls" -> parseXls(data).maxByOrNull { it.size } ?: emptyList()
             "docx" -> parseDocxTables(data).maxByOrNull { it.size } ?: emptyList()
-            "csv" -> parseCsv(String(data, Charsets.UTF_8).removePrefix("\uFEFF"))
+            "csv" -> parseCsv(decodeCsvBytes(data))
             else -> throw IllegalArgumentException("不支持的题库格式：$ext")
         }
+    }
+
+    /** 手动映射对单个工作表是否兼容（表头角色与映射一致 / 无表头时列数足够） */
+    private fun mappingCompatible(rows: List<List<String>>, mapping: Map<String, Int>): Boolean {
+        val headerIdx = findHeaderRow(rows)
+        if (headerIdx != null) {
+            val header = rows[headerIdx]
+            return mapping.all { (role, idx) ->
+                role == ColumnRoles.IGNORE ||
+                    (idx in header.indices && headerRole(header[idx]) == role)
+            }
+        }
+        val maxIdx = mapping.values.maxOrNull() ?: -1
+        return rows.all { it.size > maxIdx }
+    }
+
+    /**
+     * 多工作表导入（v2.8）：逐表判断手动映射是否兼容；不兼容（如各 sheet 表头布局不同）
+     * 时按该表自己的表头自动识别，避免把一套列下标硬套到所有 sheet 造成错列/导错数据。
+     */
+    private fun rowsToQuestionsForSheet(rows: List<List<String>>, mapping: Map<String, Int>?): List<Question> {
+        if (mapping == null) return rowsToQuestions(rows, null)
+        if (rows.isEmpty()) return emptyList()
+        if (mappingCompatible(rows, mapping)) return rowsToQuestions(rows, mapping)
+        return runCatching { rowsToQuestions(rows, null) }.getOrDefault(emptyList())
     }
 
     /** 按扩展名加载题库文件 -> 题目列表（xlsx/xls/docx/csv） */
     fun loadBank(fileName: String, data: ByteArray, mapping: Map<String, Int>? = null): List<Question> {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return when (ext) {
-            "xlsx" -> rowsToQuestions(parseXlsx(data), mapping)
-            "xls" -> parseXls(data).flatMap { rowsToQuestions(it, mapping) }
-            "docx" -> parseDocxTables(data).flatMap { rowsToQuestions(it, mapping) }
-            "csv" -> rowsToQuestions(parseCsv(String(data, Charsets.UTF_8).removePrefix("\uFEFF")), mapping)
+            "xlsx" -> parseXlsxAll(data).flatMap { rowsToQuestionsForSheet(it, mapping) }
+            "xls" -> parseXls(data).flatMap { rowsToQuestionsForSheet(it, mapping) }
+            "docx" -> parseDocxTables(data).flatMap { rowsToQuestionsForSheet(it, mapping) }
+            "csv" -> rowsToQuestions(parseCsv(decodeCsvBytes(data)), mapping)
             else -> throw IllegalArgumentException("不支持的题库格式：$ext（支持 .csv/.xlsx/.xls/.docx）")
         }
     }

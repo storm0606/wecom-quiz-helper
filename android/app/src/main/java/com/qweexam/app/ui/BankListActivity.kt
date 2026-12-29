@@ -58,6 +58,7 @@ class BankListActivity : AppCompatActivity() {
         binding.btnImportNew.setOnClickListener {
             startActivity(Intent(this, ImportActivity::class.java))
         }
+        binding.btnBack.setOnClickListener { finish() }
         binding.tgMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
             if (!isChecked) return@addOnButtonCheckedListener
             val mode = if (checkedId == R.id.btnModeAll) "all" else "specific"
@@ -90,8 +91,11 @@ class BankListActivity : AppCompatActivity() {
     private fun refresh() {
         lifecycleScope.launch {
             val banks = withContext(Dispatchers.IO) {
+                // v2.8：一次 GROUP BY 聚合各题库题数，替代每个题库一次 COUNT（N+1）
+                val counts = bankRepository.db.questionDao().countsByBank()
+                    .associate { it.bankId to it.count }
                 bankRepository.db.bankDao().getAll().map { bank ->
-                    bank to bankRepository.db.questionDao().countByBank(bank.id)
+                    bank to (counts[bank.id] ?: 0)
                 }
             }
             adapter.submit(banks, currentBankId, matchMode == "specific")
@@ -121,13 +125,14 @@ class BankListActivity : AppCompatActivity() {
         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
 
     private fun showRenameDialog(bank: BankEntity) {
-        val input = android.widget.EditText(this).apply {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_rename, null)
+        val input = dialogView.findViewById<android.widget.EditText>(R.id.etBankName).apply {
             setText(bank.name)
             setSelection(text.length)
         }
         AlertDialog.Builder(this)
             .setTitle(R.string.bank_rename)
-            .setView(input)
+            .setView(dialogView)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val name = input.text.toString().trim()
                 if (name.isNotEmpty()) {

@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
+import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -58,9 +59,21 @@ class ImportActivity : AppCompatActivity() {
             )
         }
         binding.btnImport.setOnClickListener { doImport() }
+        binding.btnBack.setOnClickListener { finish() }
     }
 
     private fun loadAndShow(uri: Uri) {
+        // v2.8：换文件先清空上一次的解析结果/列映射，解析失败时不允许用旧映射导入新文件
+        fileData = null
+        fileName = ""
+        binding.btnImport.isEnabled = false
+        binding.tvFileName.text = ""
+        binding.tvFileName.visibility = View.GONE
+        binding.tvPreview.text = getString(R.string.import_preview_empty)
+        binding.tvResult.text = ""
+        adapter.items.clear()
+        binding.tvMappingEmpty.visibility = View.VISIBLE
+        adapter.notifyDataSetChanged()
         lifecycleScope.launch {
             try {
                 val (name, data) = withContext(Dispatchers.IO) {
@@ -70,10 +83,8 @@ class ImportActivity : AppCompatActivity() {
                     n to bytes
                 }
                 fileName = name
-                fileData = data
                 binding.tvFileName.text = name
-                binding.btnImport.isEnabled = true
-                binding.tvResult.text = ""
+                binding.tvFileName.visibility = View.VISIBLE
 
                 withContext(Dispatchers.IO) {
                     val rows = BankParser.parseRows(name, data)
@@ -82,20 +93,26 @@ class ImportActivity : AppCompatActivity() {
                     if (rows.isEmpty()) {
                         withContext(Dispatchers.Main) {
                             binding.tvResult.text = getString(R.string.import_parse_failed)
+                            binding.btnImport.isEnabled = false
                         }
                         return@withContext
                     }
                     withContext(Dispatchers.Main) {
+                        fileData = data
                         adapter.items.clear()
                         adapter.items.addAll(roles)
                         adapter.notifyDataSetChanged()
+                        binding.tvMappingEmpty.visibility = View.GONE
                         // 预览前 3 行
                         binding.tvPreview.text = rows.take(3).joinToString("\n") { row ->
                             row.joinToString(" | ") { it.ifEmpty { "—" } }
                         }
+                        binding.btnImport.isEnabled = true
                     }
                 }
             } catch (e: Exception) {
+                fileData = null
+                binding.btnImport.isEnabled = false
                 binding.tvResult.text = "解析失败：${e.message}"
             }
         }
@@ -117,12 +134,6 @@ class ImportActivity : AppCompatActivity() {
                     repository.importBank(fileName, data, mapping)
                 }
                 Log.i(TAG, "导入: $fileName 题数=$count 映射=$mapping")
-                if (count == 0) {
-                    binding.btnImport.isEnabled = true
-                    binding.tvResult.text = getString(R.string.import_zero)
-                    Toast.makeText(this@ImportActivity, R.string.import_zero, Toast.LENGTH_LONG).show()
-                    return@launch
-                }
                 binding.tvResult.text = getString(com.qweexam.app.R.string.import_success, count)
                 Toast.makeText(this@ImportActivity, getString(com.qweexam.app.R.string.import_success, count), Toast.LENGTH_LONG).show()
                 finish()

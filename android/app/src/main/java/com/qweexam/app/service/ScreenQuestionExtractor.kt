@@ -10,7 +10,9 @@ data class QuestionBlock(
     val header: String,
     val stem: String,
     val options: Map<String, String>,
-    val groundTruth: String?
+    val groundTruth: String?,
+    /** v2.9：屏幕题型（单选/多选/判断）；未识别到题型文字时为 null，仅作匹配软约束 */
+    val qtype: String? = null
 )
 
 /**
@@ -25,15 +27,52 @@ data class QuestionBlock(
 object ScreenQuestionExtractor {
 
     private val HEADER_RE = Regex("第\\s*\\d+\\s*题")
-    private val TYPE_LABELS = setOf("单选", "多选", "判断", "判断题", "单选题", "多选题")
-    private val ANSWER_RE = Regex("正确答案\\s*[:：]?\\s*([ABCD]+)")
+    private val TYPE_LABELS = setOf(
+        "单选", "多选", "判断", "判断题", "单选题", "多选题",
+        "单项选择", "多项选择", "单项选择题", "多项选择题", "不定项选择", "不定项选择题"
+    )
+    private val MULTI_LABELS = setOf("多选", "多选题", "多项选择", "多项选择题", "不定项选择", "不定项选择题")
+    private val SINGLE_LABELS = setOf("单选", "单选题", "单项选择", "单项选择题")
+    private val JUDGE_LABELS = setOf("判断", "判断题", "对错", "对错题")
+    // v2.8：选项/答案域统一扩到 A–F（与题库导入支持 A–F 对齐，原来只识别 A–D）
+    private val ANSWER_RE = Regex("正确答案\\s*[:：]?\\s*([A-Fa-f]+)")
     private val SCORE_RE = Regex("\\(\\d+(\\.\\d+)?\\s*分\\)")
-    private val SINGLE_LETTER_RE = Regex("[A-Da-d]")
+    private val SINGLE_LETTER_RE = Regex("[A-Fa-f]")
     private val ROW_TOLERANCE = 40
+
+    /**
+     * 识别屏幕题型文字 → 题库题型标签（单选/多选/判断）；不是题型文字返回 null。
+     * 兼容企业微信改版/换措辞；只做“有则用、无则忽略”的软识别，绝不作为匹配的唯一前提。
+     */
+    fun parseScreenType(raw: String?): String? {
+        val t = (raw ?: "").trim().replace(" ", "").replace("　", "")
+        if (t.isEmpty() || t.length > 8) return null
+        return when (t) {
+            in MULTI_LABELS -> "多选"
+            in SINGLE_LABELS -> "单选"
+            in JUDGE_LABELS -> "判断"
+            else -> null
+        }
+    }
+
+    /** 题型标签通常紧邻题号上方（同一条顶部信息行）；向回最多看 6 个节点，不跨题号 */
+    private fun typeBefore(nodes: List<ScreenNode>, headerIdx: Int): String? {
+        var k = headerIdx - 1
+        var steps = 0
+        while (k >= 0 && steps < 6) {
+            val t = nodes[k].text
+            if (HEADER_RE.containsMatchIn(t)) break
+            val qt = parseScreenType(t)
+            if (qt != null) return qt
+            k--
+            steps++
+        }
+        return null
+    }
 
     private fun isSkip(text: String): Boolean {
         if (text.isEmpty()) return true
-        if (text in TYPE_LABELS) return true
+        if (text in TYPE_LABELS || parseScreenType(text) != null) return true
         if (Regex("\\d+").matches(text) || Regex("/\\d+").matches(text) ||
             Regex("\\d+(\\.\\d+)?%").matches(text)
         ) return true
@@ -54,10 +93,12 @@ object ScreenQuestionExtractor {
         var k = j + 1
         while (k < nodes.size) {
             val tk = nodes[k].text
-            if (isSkip(tk) || SINGLE_LETTER_RE.matches(tk)) {
+            if (isSkip(tk)) {
                 k++
                 continue
             }
+            // v2.8：遇到下一个字母节点立即停止配对，避免把 B 的文字配给 A
+            if (SINGLE_LETTER_RE.matches(tk)) return null
             val bk = centerY(nodes[k].bounds)
             if (base != null && bk != null && kotlin.math.abs(base - bk) > ROW_TOLERANCE) {
                 return null
@@ -78,6 +119,8 @@ object ScreenQuestionExtractor {
                 val stemParts = mutableListOf<String>()
                 val options = LinkedHashMap<String, String>()
                 var groundTruth: String? = null
+                // 题型是软信息：优先取题号前的标签，块内出现也可补充；都没有则为 null
+                var qtype = typeBefore(nodes, i)
                 while (j < nodes.size) {
                     val tj = nodes[j].text
                     if (HEADER_RE.containsMatchIn(tj)) {
@@ -91,7 +134,13 @@ object ScreenQuestionExtractor {
                     if (tj.contains("上一题") || tj.contains("下一题")) break
                     val ansM = ANSWER_RE.find(tj)
                     if (ansM != null) {
-                        groundTruth = ansM.groupValues[1]
+                        groundTruth = ansM.groupValues[1].uppercase()
+                        j++
+                        continue
+                    }
+                    val qt = parseScreenType(tj)
+                    if (qt != null) {
+                        if (qtype == null) qtype = qt
                         j++
                         continue
                     }
@@ -111,7 +160,7 @@ object ScreenQuestionExtractor {
                         continue
                     }
                     // 选项：字母+文字合并形式（A.xxx / B、xxx）
-                    val m = Regex("^([A-Da-d])[\\.、．:：\\s]").find(tj)
+                    val m = Regex("^([A-Fa-f])[\\.、．:：\\s]").find(tj)
                     if (m != null) {
                         options[m.groupValues[1].uppercase()] = tj.substring(m.range.last + 1).trim()
                         j++
@@ -125,7 +174,8 @@ object ScreenQuestionExtractor {
                         header = t,
                         stem = stemParts.joinToString(""),
                         options = options,
-                        groundTruth = groundTruth
+                        groundTruth = groundTruth,
+                        qtype = qtype
                     )
                 )
                 i = j

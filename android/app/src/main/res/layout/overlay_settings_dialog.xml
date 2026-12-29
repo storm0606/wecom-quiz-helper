@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
@@ -8,22 +7,27 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:paddingStart="24dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="20dp">
 
+        <!-- 反馈方式 -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
             android:text="@string/overlay_feedback_label"
-            android:textColor="#1F2937"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:textColor="@color/qwe_text_primary"
+            android:textSize="15sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
+            android:lineSpacingExtra="3dp"
             android:text="@string/overlay_feedback_hint"
-            android:textColor="#6B7280"
+            android:textColor="@color/qwe_text_secondary"
             android:textSize="12sp" />
 
         <RadioGroup
@@ -36,42 +40,60 @@
                 android:id="@+id/rbFeedbackNone"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/overlay_feedback_none" />
+                android:minHeight="44dp"
+                android:text="@string/overlay_feedback_none"
+                android:textColor="@color/qwe_text_primary"
+                android:textSize="14sp" />
 
             <RadioButton
                 android:id="@+id/rbFeedbackFlash"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/overlay_feedback_flash" />
+                android:minHeight="44dp"
+                android:text="@string/overlay_feedback_flash"
+                android:textColor="@color/qwe_text_primary"
+                android:textSize="14sp" />
 
             <RadioButton
                 android:id="@+id/rbFeedbackColor"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/overlay_feedback_color" />
+                android:minHeight="44dp"
+                android:text="@string/overlay_feedback_color"
+                android:textColor="@color/qwe_text_primary"
+                android:textSize="14sp" />
         </RadioGroup>
 
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="16dp"
+            android:background="@color/qwe_hairline" />
+
+        <!-- 轮换颜色 -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
+            android:fontFamily="sans-serif-medium"
             android:text="@string/overlay_bg_label"
-            android:textColor="#1F2937"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:textColor="@color/qwe_text_primary"
+            android:textSize="15sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
+            android:lineSpacingExtra="3dp"
             android:text="@string/overlay_bg_hint"
-            android:textColor="#6B7280"
+            android:textColor="@color/qwe_text_secondary"
             android:textSize="12sp" />
 
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp">
+            android:layout_marginTop="12dp"
+            android:scrollbars="none">
 
             <LinearLayout
                 android:id="@+id/swatchContainer"
@@ -80,5 +102,173 @@
                 android:orientation="horizontal" />
         </HorizontalScrollView>
 
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="12dp"
+            android:background="@color/qwe_hairline" />
+
+        <!-- 双击隐藏 -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/overlay_double_tap_label"
+            android:textColor="@color/qwe_text_primary"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="3dp"
+            android:text="@string/overlay_double_tap_hint"
+            android:textColor="@color/qwe_text_secondary"
+            android:textSize="12sp" />
+
+        <CheckBox
+            android:id="@+id/cbDoubleTapEnabled"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="44dp"
+            android:text="@string/overlay_double_tap_enabled"
+            android:textColor="@color/qwe_text_primary"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/tvDoubleTapInterval"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/qwe_text_primary"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbDoubleTapInterval"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/overlay_double_tap_interval_hint"
+            android:textColor="@color/qwe_text_muted"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tvDoubleTapTolerance"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/qwe_text_primary"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/sbDoubleTapTolerance"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:lineSpacingExtra="2dp"
+            android:text="@string/overlay_double_tap_tolerance_hint"
+            android:textColor="@color/qwe_text_muted"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/overlay_double_tap_zone_label"
+            android:textColor="@color/qwe_text_primary"
+            android:textSize="13sp" />
+
+        <CheckBox
+            android:id="@+id/cbZoneFull"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:minHeight="44dp"
+            android:text="@string/overlay_double_tap_zone_full"
+            android:textColor="@color/qwe_text_primary"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <CheckBox
+                android:id="@+id/cbZone0"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="44dp"
+                android:text="@string/overlay_double_tap_zone_tl"
+                android:textColor="@color/qwe_text_primary"
+                android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/cbZone1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="44dp"
+                android:text="@string/overlay_double_tap_zone_tr"
+                android:textColor="@color/qwe_text_primary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <CheckBox
+                android:id="@+id/cbZone2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="44dp"
+                android:text="@string/overlay_double_tap_zone_bl"
+                android:textColor="@color/qwe_text_primary"
+                android:textSize="14sp" />
+
+            <CheckBox
+                android:id="@+id/cbZone3"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="44dp"
+                android:text="@string/overlay_double_tap_zone_br"
+                android:textColor="@color/qwe_text_primary"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="2dp"
+            android:text="@string/overlay_double_tap_zone_hint"
+            android:textColor="@color/qwe_text_muted"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/tvDoubleTapZoneHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="sans-serif-medium"
+            android:textColor="@color/qwe_text_primary"
+            android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>

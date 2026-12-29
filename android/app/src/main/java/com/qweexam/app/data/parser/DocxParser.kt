@@ -2,7 +2,6 @@ package com.qweexam.app.data.parser
 
 import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
-import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
 /** .docx 表格解析（word/document.xml 中的 w:tbl），返回 [表][行][列] */
@@ -14,7 +13,7 @@ object DocxParser {
             var entry = zip.nextEntry
             while (entry != null) {
                 if (entry.name == "word/document.xml") {
-                    documentXml = zip.readBytes()
+                    documentXml = SafeXml.readEntryLimited(zip)
                     break
                 }
                 zip.closeEntry()
@@ -23,8 +22,7 @@ object DocxParser {
         }
         val bytes = documentXml ?: return emptyList()
 
-        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-            .parse(ByteArrayInputStream(bytes))
+        val doc = SafeXml.parse(bytes)
         val tbls = doc.getElementsByTagName("w:tbl")
         val tables = mutableListOf<List<List<String>>>()
         for (i in 0 until tbls.length) {

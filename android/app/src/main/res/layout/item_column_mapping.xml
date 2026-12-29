@@ -3,32 +3,38 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginVertical="4dp"
-    app:cardBackgroundColor="#F5F7FA"
-    app:cardCornerRadius="12dp"
+    android:layout_marginBottom="8dp"
+    app:cardBackgroundColor="@color/qwe_surface_raised"
+    app:cardCornerRadius="10dp"
     app:cardElevation="0dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
+        android:minHeight="52dp"
         android:orientation="horizontal"
-        android:padding="10dp">
+        android:paddingStart="12dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="6dp">
 
         <TextView
             android:id="@+id/tvColumnName"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:textColor="#1F2937"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/qwe_text_primary"
             android:textSize="14sp" />
 
         <Spinner
             android:id="@+id/spRole"
-            android:layout_width="150dp"
-            android:layout_height="wrap_content"
+            android:layout_width="132dp"
+            android:layout_height="40dp"
             android:background="@drawable/spinner_light_bg"
-            android:paddingHorizontal="8dp" />
-
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

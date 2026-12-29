@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.qweexam.app.ui.OverlayRootLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/overlayRoot"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:background="@drawable/overlay_bg"
-    android:minWidth="220dp"
     android:orientation="vertical"
     android:padding="10dp">
 
@@ -44,7 +43,7 @@
 
     <TextView
         android:id="@+id/tvAnswer"
-        android:layout_width="280dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:maxHeight="160dp"
@@ -56,10 +55,10 @@
 
     <TextView
         android:id="@+id/tvMeta"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
         android:textColor="#CCFFFFFF"
         android:textSize="10sp" />
 
-</LinearLayout>
+</com.qweexam.app.ui.OverlayRootLayout>

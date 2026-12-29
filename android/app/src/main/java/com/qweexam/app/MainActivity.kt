@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -18,6 +19,8 @@ import com.qweexam.app.databinding.ActivityMainBinding
 import com.qweexam.app.data.db.AppDatabase
 import com.qweexam.app.data.repository.AnswerRepository
 import com.qweexam.app.service.AnswerOverlayService
+import com.qweexam.app.service.DoubleTapSettings
+import com.qweexam.app.service.OverlayPalette
 import com.qweexam.app.ui.AnswerStore
 import com.qweexam.app.ui.BankListActivity
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +70,9 @@ class MainActivity : AppCompatActivity() {
                     binding.btnQuiz.text = getString(
                         if (running) R.string.btn_stop_quiz else R.string.btn_start_quiz
                     )
+                    binding.btnQuiz.setIconResource(
+                        if (running) R.drawable.ic_stop else R.drawable.ic_play
+                    )
                 }
             }
         }
@@ -74,13 +80,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        binding.tvServiceStatus.text = if (isAccessibilityEnabled()) {
-            getString(R.string.service_status_on)
-        } else {
-            getString(R.string.service_status_off)
-        }
+        val serviceOn = isAccessibilityEnabled()
+        binding.tvServiceStatus.text = getString(
+            if (serviceOn) R.string.service_status_on else R.string.service_status_off
+        )
+        binding.viewServiceDot.setBackgroundResource(
+            if (serviceOn) R.drawable.bg_status_on else R.drawable.bg_status_off
+        )
         binding.btnQuiz.text = getString(
             if (AnswerStore.overlayRunning.value) R.string.btn_stop_quiz else R.string.btn_start_quiz
+        )
+        binding.btnQuiz.setIconResource(
+            if (AnswerStore.overlayRunning.value) R.drawable.ic_stop else R.drawable.ic_play
         )
         refreshActiveBank()
         refreshNotifyHint()
@@ -97,29 +108,30 @@ class MainActivity : AppCompatActivity() {
             if (shouldShowNotifyHint()) android.view.View.VISIBLE else android.view.View.GONE
     }
 
-    /** 显示当前激活题库：所有题库 / 指定题库名称（v1.3；v2.0 改 COUNT 查询避免全表加载） */
+    /** 显示当前激活题库：大号题数 + 题库名（v3.0 首页机读卡卡片） */
     private fun refreshActiveBank() {
         lifecycleScope.launch {
-            val info = withContext(Dispatchers.IO) {
+            val (count, name) = withContext(Dispatchers.IO) {
                 val db = AppDatabase.get(this@MainActivity)
                 if (answerRepository.matchMode() == "all") {
-                    getString(R.string.active_bank_all, db.questionDao().countAll())
+                    db.questionDao().countAll() to getString(R.string.scope_all_name)
                 } else {
                     val bankId = answerRepository.currentBankId()
                     if (bankId == null) {
-                        getString(R.string.active_bank_none)
+                        null to getString(R.string.scope_none_name)
                     } else {
                         val bank = db.bankDao().getById(bankId)
-                        val count = db.questionDao().countByBank(bankId)
-                        getString(
-                            R.string.active_bank_specific,
-                            bank?.name ?: "题库#$bankId",
-                            count
-                        )
+                        db.questionDao().countByBank(bankId) to (bank?.name ?: "题库#$bankId")
                     }
                 }
             }
-            binding.tvActiveBank.text = getString(R.string.active_bank_label, info)
+            binding.tvBankCount.text = count?.toString() ?: "—"
+            binding.tvBankUnit.visibility = if (count == null) View.GONE else View.VISIBLE
+            binding.tvBankName.text = if (count == null) {
+                getString(R.string.scope_none_name) + "，" + getString(R.string.scope_none_hint)
+            } else {
+                name
+            }
         }
     }
 
@@ -152,13 +164,12 @@ class MainActivity : AppCompatActivity() {
         ) {
             requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        // 4) 启动悬浮窗
+        // 4) 启动悬浮窗（按钮文案由 AnswerStore.overlayRunning 联动更新，v2.8 去掉手动置位避免启动失败时卡在“停止答题”）
         if (Build.VERSION.SDK_INT >= 26) {
             startForegroundService(Intent(this, AnswerOverlayService::class.java))
         } else {
             startService(Intent(this, AnswerOverlayService::class.java))
         }
-        binding.btnQuiz.text = getString(R.string.btn_stop_quiz)
     }
 
     private fun showToast(msg: String) =
@@ -170,23 +181,106 @@ class MainActivity : AppCompatActivity() {
         val rg = dialogView.findViewById<android.widget.RadioGroup>(R.id.rgFeedback)
         val swatchContainer = dialogView.findViewById<android.widget.LinearLayout>(R.id.swatchContainer)
 
-        // 预设色板（多选）
-        val presets = listOf(
-            "默认蓝" to AnswerRepository.DEFAULT_OVERLAY_BG,
-            "深蓝" to "#E6174EA6",
-            "绿色" to "#E60FA958",
-            "橙色" to "#E6E8710A",
-            "紫色" to "#E67B1FA2",
-            "红色" to "#E6C62828",
-            "深灰" to "#E6374A5B"
+        // v2.5 双击隐藏控件
+        val cbDoubleTap = dialogView.findViewById<android.widget.CheckBox>(R.id.cbDoubleTapEnabled)
+        val sbInterval = dialogView.findViewById<android.widget.SeekBar>(R.id.sbDoubleTapInterval)
+        val tvInterval = dialogView.findViewById<android.widget.TextView>(R.id.tvDoubleTapInterval)
+        val sbTolerance = dialogView.findViewById<android.widget.SeekBar>(R.id.sbDoubleTapTolerance)
+        val tvTolerance = dialogView.findViewById<android.widget.TextView>(R.id.tvDoubleTapTolerance)
+        val cbZoneFull = dialogView.findViewById<android.widget.CheckBox>(R.id.cbZoneFull)
+        val zoneBoxes = listOf(R.id.cbZone0, R.id.cbZone1, R.id.cbZone2, R.id.cbZone3)
+            .map { dialogView.findViewById<android.widget.CheckBox>(it) }
+        val tvZoneHint = dialogView.findViewById<android.widget.TextView>(R.id.tvDoubleTapZoneHint)
+        val zoneLabelRes = listOf(
+            R.string.overlay_double_tap_zone_tl,
+            R.string.overlay_double_tap_zone_tr,
+            R.string.overlay_double_tap_zone_bl,
+            R.string.overlay_double_tap_zone_br
         )
+        var updatingUi = false
+
+        sbInterval.max = (DoubleTapSettings.MAX_INTERVAL_MS - DoubleTapSettings.MIN_INTERVAL_MS).toInt()
+        sbTolerance.max = (DoubleTapSettings.MAX_TOLERANCE_DP - DoubleTapSettings.MIN_TOLERANCE_DP).toInt()
+
+        fun refreshDoubleTapUi() {
+            if (updatingUi) return
+            val intervalMs = DoubleTapSettings.MIN_INTERVAL_MS + sbInterval.progress
+            tvInterval.text = getString(R.string.overlay_double_tap_interval_value, intervalMs.toInt())
+            val toleranceDp = DoubleTapSettings.MIN_TOLERANCE_DP + sbTolerance.progress
+            tvTolerance.text = getString(R.string.overlay_double_tap_tolerance_value, toleranceDp.toInt())
+            val enabled = cbDoubleTap.isChecked
+            sbInterval.isEnabled = enabled
+            sbTolerance.isEnabled = enabled
+            cbZoneFull.isEnabled = enabled
+            zoneBoxes.forEach { it.isEnabled = enabled }
+            val current = if (cbZoneFull.isChecked) {
+                getString(R.string.overlay_double_tap_zone_full)
+            } else {
+                zoneBoxes.mapIndexedNotNull { i, cb ->
+                    if (cb.isChecked) getString(zoneLabelRes[i]) else null
+                }.joinToString("、")
+            }
+            tvZoneHint.text = getString(R.string.overlay_double_tap_zone_current, current)
+        }
+
+        cbDoubleTap.setOnCheckedChangeListener { _, _ -> refreshDoubleTapUi() }
+        sbInterval.setOnSeekBarChangeListener(onSeekBarChanged { refreshDoubleTapUi() })
+        sbTolerance.setOnSeekBarChangeListener(onSeekBarChanged { refreshDoubleTapUi() })
+
+        // 全屏（默认）与四象限互斥：勾全屏 → 清空区域；取消全屏但无区域 → 自动回全屏
+        cbZoneFull.setOnCheckedChangeListener { _, checked ->
+            if (updatingUi) return@setOnCheckedChangeListener
+            if (checked) {
+                updatingUi = true
+                zoneBoxes.forEach { it.isChecked = false }
+                updatingUi = false
+            } else if (zoneBoxes.none { it.isChecked }) {
+                updatingUi = true
+                cbZoneFull.isChecked = true
+                updatingUi = false
+            }
+            refreshDoubleTapUi()
+        }
+        zoneBoxes.forEach { cb ->
+            cb.setOnCheckedChangeListener { _, checked ->
+                if (updatingUi) return@setOnCheckedChangeListener
+                if (checked) {
+                    if (cbZoneFull.isChecked) {
+                        updatingUi = true
+                        cbZoneFull.isChecked = false
+                        updatingUi = false
+                    }
+                    // 最多 3 个区域；第 4 个区域由「全屏（默认）」选项承担
+                    if (zoneBoxes.count { it.isChecked } > 3) {
+                        updatingUi = true
+                        cb.isChecked = false
+                        updatingUi = false
+                        showToast(getString(R.string.overlay_double_tap_zone_max))
+                    }
+                } else if (zoneBoxes.none { it.isChecked }) {
+                    // 取消最后一个区域 → 回到全屏
+                    updatingUi = true
+                    cbZoneFull.isChecked = true
+                    updatingUi = false
+                }
+                refreshDoubleTapUi()
+            }
+        }
+
+        // 预设色板（多选；v2.6 含浅色系，定义在 OverlayPalette）
+        val presets = OverlayPalette.PRESETS
         val selected = mutableListOf<String>()
+        // v2.8：设置读取完成前禁用“确定”，避免异步加载未完成时用默认值覆盖已存配置
+        var settingsLoaded = false
+        var dialogRef: androidx.appcompat.app.AlertDialog? = null
 
         lifecycleScope.launch {
-            val (feedback, colorsHex) = withContext(Dispatchers.IO) {
-                val f = answerRepository.overlayFeedback()
-                val hexList = answerRepository.overlayColors().map { "#%08X".format(it) }
-                f to hexList
+            val (feedback, colorsHex, doubleTap) = withContext(Dispatchers.IO) {
+                Triple(
+                    answerRepository.overlayFeedback(),
+                    answerRepository.overlayColors().map { "#%08X".format(it) },
+                    answerRepository.doubleTapSettings()
+                )
             }
             when (feedback) {
                 "none" -> rg.check(R.id.rbFeedbackNone)
@@ -194,27 +288,96 @@ class MainActivity : AppCompatActivity() {
                 else -> rg.check(R.id.rbFeedbackFlash)
             }
             selected.clear()
-            selected.addAll(colorsHex)
+            if (colorsHex.contains(OverlayPalette.TRANSPARENT)) {
+                selected.add(OverlayPalette.TRANSPARENT)
+            } else {
+                selected.addAll(colorsHex)
+            }
 
             presets.forEach { (name, hex) ->
+                val transparent = hex == OverlayPalette.TRANSPARENT
                 val swatch = android.widget.FrameLayout(this@MainActivity).apply {
                     layoutParams = android.widget.LinearLayout.LayoutParams(
                         dp(44), dp(44)
                     ).apply { marginEnd = dp(10) }
                     background = android.graphics.drawable.GradientDrawable().apply {
                         shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(android.graphics.Color.parseColor(hex))
+                        if (transparent) {
+                            // 无色/透明：透明底 + 灰色描边 + ∅ 标记，便于识别
+                            setColor(android.graphics.Color.TRANSPARENT)
+                            setStroke(dp(1), 0x66000000)
+                        } else {
+                            setColor(android.graphics.Color.parseColor(hex))
+                        }
                     }
                     isClickable = true
                     contentDescription = name
                     setOnClickListener {
-                        if (selected.contains(hex)) selected.remove(hex) else selected.add(hex)
+                        // 「无色」为透明背景，与彩色互斥（保证选中无色后立即生效为透明底，而不是被其他颜色压住）
+                        if (transparent) {
+                            if (selected.contains(hex)) {
+                                selected.remove(hex)
+                            } else {
+                                selected.clear()
+                                selected.add(hex)
+                            }
+                        } else {
+                            selected.remove(OverlayPalette.TRANSPARENT)
+                            if (selected.contains(hex)) selected.remove(hex) else selected.add(hex)
+                        }
                         refreshSwatchBorders(swatchContainer, presets, selected)
                     }
+                }
+                if (transparent) {
+                    swatch.addView(android.widget.TextView(this@MainActivity).apply {
+                        text = "∅"
+                        gravity = android.view.Gravity.CENTER
+                        setTextColor(0x991F1B16.toInt())
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+                        layoutParams = android.widget.FrameLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    })
+                } else {
+                    // 选中标记：对勾（深浅色块自动选墨色/白色）
+                    swatch.addView(android.widget.TextView(this@MainActivity).apply {
+                        tag = "check"
+                        text = "✓"
+                        gravity = android.view.Gravity.CENTER
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+                        visibility = android.view.View.GONE
+                        layoutParams = android.widget.FrameLayout.LayoutParams(
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    })
                 }
                 swatchContainer.addView(swatch)
             }
             refreshSwatchBorders(swatchContainer, presets, selected)
+
+            // v2.5 回填双击隐藏设置
+            updatingUi = true
+            cbDoubleTap.isChecked = doubleTap.enabled
+            sbInterval.progress = (doubleTap.intervalMs - DoubleTapSettings.MIN_INTERVAL_MS).toInt()
+                .coerceIn(0, sbInterval.max)
+            sbTolerance.progress = (doubleTap.toleranceDp - DoubleTapSettings.MIN_TOLERANCE_DP).toInt()
+                .coerceIn(0, sbTolerance.max)
+            val mask = DoubleTapSettings.sanitizeMask(doubleTap.zonesMask)
+            if (mask == DoubleTapSettings.FULL_SCREEN_MASK) {
+                cbZoneFull.isChecked = true
+                zoneBoxes.forEach { it.isChecked = false }
+            } else {
+                cbZoneFull.isChecked = false
+                zoneBoxes.forEachIndexed { i, cb -> cb.isChecked = (mask and (1 shl i)) != 0 }
+            }
+            updatingUi = false
+            refreshDoubleTapUi()
+            settingsLoaded = true
+            dialogRef?.takeIf { it.isShowing }
+                ?.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+                ?.isEnabled = true
         }
 
         val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
@@ -223,8 +386,12 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()
+        dialogRef = dialog
         dialog.setOnShowListener {
-            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val positive = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+            positive.isEnabled = settingsLoaded
+            positive.setOnClickListener {
+                if (!settingsLoaded) return@setOnClickListener
                 val mode = when (rg.checkedRadioButtonId) {
                     R.id.rbFeedbackNone -> "none"
                     R.id.rbFeedbackColor -> "color"
@@ -234,11 +401,33 @@ class MainActivity : AppCompatActivity() {
                     showToast(getString(R.string.overlay_colors_min))
                     return@setOnClickListener
                 }
+                val intervalMs = DoubleTapSettings.clampInterval(
+                    DoubleTapSettings.MIN_INTERVAL_MS + sbInterval.progress
+                )
+                val toleranceDp = DoubleTapSettings.clampTolerance(
+                    DoubleTapSettings.MIN_TOLERANCE_DP + sbTolerance.progress
+                )
+                var zoneMask = DoubleTapSettings.FULL_SCREEN_MASK
+                if (!cbZoneFull.isChecked) {
+                    var m = 0
+                    zoneBoxes.forEachIndexed { i, cb -> if (cb.isChecked) m = m or (1 shl i) }
+                    zoneMask = DoubleTapSettings.sanitizeMask(m)
+                }
+                val dtSettings = DoubleTapSettings(
+                    enabled = cbDoubleTap.isChecked,
+                    intervalMs = intervalMs,
+                    toleranceDp = toleranceDp,
+                    zonesMask = zoneMask
+                )
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
                         answerRepository.setOverlayFeedback(mode)
                         answerRepository.setOverlayColors(selected)
+                        answerRepository.saveDoubleTapSettings(dtSettings)
                     }
+                    // 运行中的悬浮窗服务实时生效（双击设置 + 背景色立即刷新）
+                    AnswerStore.doubleTapSettings.value = dtSettings
+                    AnswerStore.overlaySettingsTick.value += 1
                     dialog.dismiss()
                     showToast(getString(R.string.overlay_settings_saved))
                 }
@@ -255,13 +444,45 @@ class MainActivity : AppCompatActivity() {
         for (i in 0 until container.childCount) {
             val swatch = container.getChildAt(i)
             val bg = swatch.background as android.graphics.drawable.GradientDrawable
-            if (selected.contains(presets[i].second)) {
-                bg.setStroke(dp(3), ContextCompat.getColor(this, R.color.qwe_primary))
+            val hex = presets[i].second
+            val lightSwatch = hex != OverlayPalette.TRANSPARENT &&
+                OverlayPalette.isLight(android.graphics.Color.parseColor(hex))
+            val check = (swatch as? android.view.ViewGroup)
+                ?.findViewWithTag<android.widget.TextView>("check")
+            if (selected.contains(hex)) {
+                bg.setStroke(dp(2), ContextCompat.getColor(this, R.color.qwe_primary))
+                if (check != null) {
+                    check.visibility = android.view.View.VISIBLE
+                    val base = android.graphics.Color.parseColor(hex)
+                    // 预设带 90% 不透明度，按叠加白底后的实际亮度选对勾颜色
+                    val comp = android.graphics.Color.rgb(
+                        (0.902f * android.graphics.Color.red(base) + 25f).toInt(),
+                        (0.902f * android.graphics.Color.green(base) + 25f).toInt(),
+                        (0.902f * android.graphics.Color.blue(base) + 25f).toInt()
+                    )
+                    check.setTextColor(
+                        if (OverlayPalette.luminance(comp) >= 120) 0xFF1F1B16.toInt() else 0xFFFFFFFF.toInt()
+                    )
+                }
+            } else if (lightSwatch) {
+                // 浅色块在浅色弹窗背景上对比弱，未选中时用稍深的描边让边界清晰（v2.6）
+                bg.setStroke(dp(1), 0x4D000000)
+                check?.visibility = android.view.View.GONE
             } else {
                 bg.setStroke(dp(1), 0x33000000)
+                check?.visibility = android.view.View.GONE
             }
         }
     }
+
+    private fun onSeekBarChanged(onChange: () -> Unit): android.widget.SeekBar.OnSeekBarChangeListener =
+        object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) =
+                onChange()
+
+            override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+        }
 
     private fun dp(v: Int): Int =
         (v * resources.displayMetrics.density).toInt()

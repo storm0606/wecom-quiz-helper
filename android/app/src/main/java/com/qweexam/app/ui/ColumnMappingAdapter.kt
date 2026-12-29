@@ -6,6 +6,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Spinner
 import androidx.recyclerview.widget.RecyclerView
+import com.qweexam.app.data.parser.ColumnMappingRules
 import com.qweexam.app.data.parser.ColumnRole
 import com.qweexam.app.data.parser.ColumnRoles
 import com.qweexam.app.databinding.ItemColumnMappingBinding
@@ -60,19 +61,6 @@ class ColumnMappingAdapter(
     /** 收集当前每列选择的角色（读数据模型，与视图复用无关） */
     fun collectRoles(): List<String> = items.map { it.selectedRole }
 
-    /** 根据角色列表构建 {角色 -> 列下标} 映射；无效配置抛异常 */
-    fun buildMapping(roles: List<String>): Map<String, Int> {
-        val mapping = HashMap<String, Int>()
-        for ((colIdx, role) in roles.withIndex()) {
-            if (role == ColumnRoles.IGNORE) continue
-            mapping[role] = colIdx
-        }
-        if (!mapping.containsKey(ColumnRoles.STEM)) {
-            throw IllegalArgumentException("必须指定至少一列为「题目」")
-        }
-        if (!mapping.containsKey(ColumnRoles.ANSWER)) {
-            throw IllegalArgumentException("必须指定至少一列为「答案」")
-        }
-        return mapping
-    }
+    /** 根据角色列表构建 {角色 -> 列下标} 映射；校验规则见 ColumnMappingRules（v2.8 重复角色/互斥列报错） */
+    fun buildMapping(roles: List<String>): Map<String, Int> = ColumnMappingRules.buildMapping(roles)
 }

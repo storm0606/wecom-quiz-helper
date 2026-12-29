@@ -1,51 +1,89 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">企微考试</string>
-    <string name="app_slogan">企业微信答题辅助工具</string>
-    <string name="version_format">版本：%1$s</string>
+    <string name="app_slogan">读屏查题库，悬浮窗给出答案，由你点选</string>
+    <string name="version_format">v%1$s</string>
     <string name="module_bank">题库管理</string>
     <string name="module_quiz">开始答题</string>
-    <string name="module_settings">设置</string>
+    <string name="module_settings">系统设置</string>
     <string name="under_development">「%1$s」功能开发中，敬请期待</string>
-    <string name="import_pick_file">选择题库文件（.xlsx / .xls / .docx / .csv）</string>
-    <string name="import_column_hint">列映射（已自动识别，可手动调整，必须指定「题目」和「答案」列）</string>
+
+    <!-- 首页 -->
+    <string name="main_bank_label">当前题库</string>
+    <string name="main_footnote">只读不点：仅显示答案，由你手动选择</string>
+    <string name="main_bank_unit">题</string>
+    <string name="main_service_status_label">读题服务</string>
+    <string name="main_nav_bank_sub">导入、查看、切换匹配范围</string>
+    <string name="main_nav_overlay_sub">反馈方式、背景色、双击隐藏</string>
+    <string name="main_nav_settings_sub">无障碍读题服务开关</string>
+    <string name="scope_all_name">所有题库</string>
+    <string name="scope_none_name">未选择题库</string>
+    <string name="scope_none_hint">请到题库管理中设置</string>
+
+    <!-- 导入 -->
+    <string name="import_title">导入新题库</string>
+    <string name="import_pick_file">选择题库文件</string>
+    <string name="import_formats">支持 .xlsx / .xls / .docx / .csv</string>
+    <string name="import_step_mapping">列映射</string>
+    <string name="import_step_preview">预览前 3 行</string>
+    <string name="import_step_file">题库文件</string>
+    <string name="import_column_hint">已自动识别，可手动调整；必须指定「题目」和「答案」列</string>
+    <string name="import_mapping_empty">选择文件后显示解析出的列</string>
+    <string name="import_preview_empty">选择文件后显示前 3 行预览</string>
     <string name="import_confirm">确认导入</string>
     <string name="import_success">导入成功：%1$d 题</string>
+
+    <!-- 首页状态与权限 -->
     <string name="accessibility_service_name">企微考试读题服务</string>
     <string name="accessibility_service_description">在企业微信答题时读取屏幕上的题目，匹配题库并在悬浮窗显示正确答案。仅读取企业微信答题页面内容，不做任何自动操作。</string>
-    <string name="service_status_on">无障碍读题服务：已开启</string>
-    <string name="service_status_off">无障碍读题服务：未开启（请到系统设置中开启）</string>
+    <string name="service_status_on">已开启</string>
+    <string name="service_status_off">未开启，点「系统设置」开启</string>
     <string name="overlay_title">企微考试 · 答案</string>
     <string name="overlay_waiting">等待题目…</string>
     <string name="overlay_collapse">收起</string>
     <string name="overlay_expand">展开</string>
     <string name="overlay_channel_name">答题悬浮窗</string>
-    <string name="overlay_notification_text">悬浮窗已开启，正在监听答题</string>
+    <string name="overlay_notification_text">悬浮窗已开启，点此可隐藏（也可双击屏幕）</string>
+    <string name="overlay_notification_hidden_text">悬浮窗已隐藏，点此可显示（或再双击屏幕）</string>
+    <string name="overlay_notification_expand_hint">双击屏幕或点此通知均可隐藏/恢复悬浮窗</string>
+    <string name="overlay_notification_hide">隐藏悬浮窗</string>
+    <string name="overlay_notification_show">显示悬浮窗</string>
     <string name="btn_start_quiz">开始答题</string>
     <string name="btn_stop_quiz">停止答题</string>
     <string name="overlay_permission_hint">请先允许「显示在其他应用上层」权限，然后重新点击开始答题</string>
     <string name="accessibility_not_enabled_hint">请先开启「企微考试读题服务」无障碍权限</string>
-    <string name="bank_import_new">导入新题库</string>
-    <string name="bank_no_banks">暂无题库，点击上方按钮导入</string>
+    <string name="notify_permission_hint">通知权限未开启，影响悬浮窗持续运行，点此开启</string>
+
+    <!-- 题库管理 -->
+    <string name="bank_import_new">导入</string>
+    <string name="bank_no_banks">暂无题库，点右上角「导入」添加</string>
     <string name="bank_count">%1$d 题</string>
     <string name="bank_rename">重命名</string>
+    <string name="bank_rename_hint">题库名称</string>
     <string name="bank_delete">删除</string>
     <string name="bank_view">查看</string>
     <string name="bank_preview_title">题库内容</string>
-    <string name="bank_preview_summary">共 %1$d 题 · 每种题型最多展示前 5 题（抽查，核对列映射）</string>
+    <string name="bank_preview_summary">共 %1$d 题 · 每种题型最多展示前 5 题，核对列映射</string>
     <string name="bank_preview_type_count">%1$s %2$d题</string>
     <string name="bank_preview_empty">该题库暂无题目数据</string>
     <string name="bank_delete_confirm">确定删除题库「%1$s」？该题库下所有题目将一并删除。</string>
+    <string name="match_range_label">匹配范围</string>
+
+    <!-- 设备验证 -->
     <string name="auth_title">设备验证</string>
-    <string name="auth_hint">本应用已启用 2FA 设备绑定。请在身份验证器（如 Google Authenticator）中输入当前 6 位动态验证码。</string>
+    <string name="auth_hint">本应用已启用 2FA 设备绑定，请输入验证器中的 6 位动态验证码</string>
     <string name="auth_code_hint">6 位验证码</string>
     <string name="auth_verify">验证并绑定设备</string>
     <string name="auth_code_format_hint">请输入 6 位数字验证码</string>
     <string name="auth_success">验证通过，设备已绑定</string>
     <string name="auth_failed">验证码错误或已过期，请重试</string>
-    <string name="match_mode_all">匹配所有题库</string>
-    <string name="match_mode_specific">只匹配指定题库</string>
-    <string name="match_mode_hint">匹配范围：所有题库 = 合并查找（跨库同题不同答案会提示歧义）；指定题库 = 只查你选中的一套</string>
+    <string name="auth_too_many_attempts">尝试次数过多，请 %1$d 秒后重试</string>
+    <string name="auth_footnote">验证通过后本机自动绑定，下次启动无需重复验证</string>
+
+    <!-- 匹配范围与当前题库 -->
+    <string name="match_mode_all">所有题库</string>
+    <string name="match_mode_specific">指定题库</string>
+    <string name="match_mode_hint">全部合并查找，跨库同题不同答案会提示歧义</string>
     <string name="bank_set_current">设为当前</string>
     <string name="bank_current_tag">当前使用</string>
     <string name="bank_current_set">已将「%1$s」设为当前题库</string>
@@ -55,15 +93,32 @@
     <string name="active_bank_all">所有题库（共 %1$d 题）</string>
     <string name="active_bank_specific">%1$s（%2$d 题）</string>
     <string name="active_bank_none">未选择题库（请到题库管理中设置）</string>
-    <string name="notify_permission_hint">⚠ 请开启通知权限使用，否则影响答题（点击此处开启）</string>
+
+    <!-- 悬浮窗设置 -->
     <string name="overlay_settings_title">悬浮窗设置</string>
     <string name="overlay_feedback_label">识别到新题时的反馈</string>
-    <string name="overlay_feedback_hint">切换题目时悬浮窗的提示方式（答案相同也能感知到已识别新题）</string>
+    <string name="overlay_feedback_hint">切换题目时的提示方式</string>
     <string name="overlay_feedback_none">无反馈</string>
-    <string name="overlay_feedback_flash">高亮闪烁（窗口亮度闪一下）</string>
-    <string name="overlay_feedback_color">背景色轮换（每切一题换下一个颜色）</string>
+    <string name="overlay_feedback_flash">高亮闪烁（窗口闪一下）</string>
+    <string name="overlay_feedback_color">背景色轮换（每切一题换一色）</string>
     <string name="overlay_bg_label">轮换颜色（可多选）</string>
-    <string name="overlay_bg_hint">点击色块多选（再点取消）；轮换模式会按选中顺序每道新题切换一个颜色</string>
+    <string name="overlay_bg_hint">点色块多选，再点取消。「无色」为透明底；浅色底自动切深色字；轮换时按选择顺序每切一题换一色</string>
     <string name="overlay_colors_min">背景色轮换模式至少需要选择 2 个颜色</string>
     <string name="overlay_settings_saved">悬浮窗设置已保存</string>
+    <string name="overlay_double_tap_label">双击隐藏悬浮窗</string>
+    <string name="overlay_double_tap_hint">快速双击屏幕隐藏，再双击恢复；隐藏期间继续读题匹配</string>
+    <string name="overlay_double_tap_enabled">开启双击隐藏</string>
+    <string name="overlay_double_tap_interval_value">双击间隔：≤ %1$d ms</string>
+    <string name="overlay_double_tap_tolerance_value">坐标容差：%1$d dp</string>
+    <string name="overlay_double_tap_interval_hint">默认 500 ms，可调 200–1000 ms</string>
+    <string name="overlay_double_tap_tolerance_hint">两次点击位置的最大偏差，默认 48 dp，可调 16–120 dp</string>
+    <string name="overlay_double_tap_zone_label">双击生效区域</string>
+    <string name="overlay_double_tap_zone_full">全屏</string>
+    <string name="overlay_double_tap_zone_tl">左上</string>
+    <string name="overlay_double_tap_zone_tr">右上</string>
+    <string name="overlay_double_tap_zone_bl">左下</string>
+    <string name="overlay_double_tap_zone_br">右下</string>
+    <string name="overlay_double_tap_zone_hint">最多选 3 个区域，全屏由「全屏」项承担</string>
+    <string name="overlay_double_tap_zone_current">当前生效区域：%1$s</string>
+    <string name="overlay_double_tap_zone_max">最多选择 3 个区域；全屏请勾选「全屏」</string>
 </resources>

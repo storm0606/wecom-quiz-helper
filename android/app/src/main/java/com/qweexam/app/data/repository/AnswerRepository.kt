@@ -4,17 +4,21 @@ import com.qweexam.app.data.db.AppDatabase
 import com.qweexam.app.data.db.AppSettingsKeys
 import com.qweexam.app.data.db.QuestionEntity
 import com.qweexam.app.service.AnswerMatcher
+import com.qweexam.app.service.DoubleTapSettings
 import com.qweexam.app.service.MatchResult
 
 /**
- * 答题匹配仓库（v1.2：支持匹配范围设置）。
- * - all：合并所有题库查找（最新优先语义由匹配顺序保证，跨库同题不同答案 → 歧义提示）；
+ * 答题匹配仓库（v1.2 起支持匹配范围设置；v2.8 并发安全快照缓存）。
+ * - all：合并所有题库查找（跨库同题不同答案 → 歧义提示）；
  * - specific：仅从指定题库查找。
  */
 class AnswerRepository(private val db: AppDatabase) {
 
-    private var cacheQuestions: List<QuestionEntity>? = null
-    private var cacheKey: String? = null
+    /** 不可变题目快照：整体原子替换，避免并发读写非 volatile 字段产生可见性问题 */
+    private class Snapshot(val key: String, val version: Long, val questions: List<QuestionEntity>)
+
+    @Volatile
+    private var snapshot: Snapshot? = null
 
     /** 匹配范围：all / specific */
     suspend fun matchMode(): String =
@@ -22,7 +26,6 @@ class AnswerRepository(private val db: AppDatabase) {
 
     suspend fun setMatchMode(mode: String) {
         db.appSettingsDao().put(AppSettingsKeys.MATCH_MODE, mode)
-        cacheKey = null
     }
 
     suspend fun currentBankId(): Long? =
@@ -30,42 +33,55 @@ class AnswerRepository(private val db: AppDatabase) {
 
     suspend fun setCurrentBank(bankId: Long) {
         db.appSettingsDao().put(AppSettingsKeys.CURRENT_BANK_ID, bankId.toString())
-        cacheKey = null
+        invalidateCache()
     }
 
-    /** 按当前设置加载题目缓存（题库规模千级，全量内存缓存毫秒级） */
-    private suspend fun ensureLoaded() {
+    /** 按当前设置加载题目缓存；版本变化（导入/删除题库）后自动重载 */
+    private suspend fun ensureLoaded(): List<QuestionEntity> {
         val mode = matchMode()
         val currentBank = currentBankId()
         val key = if (mode == "all") "all" else "bank:$currentBank"
-        if (cacheInvalid || cacheKey != key) {
-            cacheInvalid = false
-            cacheKey = key
-            cacheQuestions = if (mode == "all") {
-                db.questionDao().getAll()
-            } else {
-                currentBank?.let { db.questionDao().getByBank(it) } ?: emptyList()
-            }
+        val version = cacheVersion
+        val cached = snapshot
+        if (cached != null && cached.key == key && cached.version == version) {
+            return cached.questions
         }
+        val questions = if (mode == "all") {
+            db.questionDao().getAll()
+        } else {
+            currentBank?.let { db.questionDao().getByBank(it) } ?: emptyList()
+        }
+        // 快照记录读取前的版本：若加载期间发生了失效，下次调用会因版本不一致而重载
+        snapshot = Snapshot(key, version, questions)
+        return questions
     }
 
-    /** 题干 -> v1 答案 */
-    suspend fun match(stemText: String): MatchResult {
-        ensureLoaded()
-        val qs = cacheQuestions ?: emptyList()
+    /** 题干 -> v1 答案（screenQtype 可选，缺省不影响匹配；isCancelled 供调用方快速切题时提前终止） */
+    suspend fun match(
+        stemText: String,
+        screenQtype: String? = null,
+        isCancelled: () -> Boolean = { false }
+    ): MatchResult {
+        val qs = ensureLoaded()
         if (qs.isEmpty()) return MatchResult("请先导入题库", "miss", "none", null, null)
-        return AnswerMatcher.match(stemText, qs)
+        return AnswerMatcher.match(stemText, qs, screenQtype, isCancelled)
     }
 
     // ---------- 悬浮窗自定义设置（v1.5/v1.6） ----------
 
-    /** 默认悬浮窗背景色（半透明蓝） */
     companion object {
         const val DEFAULT_OVERLAY_BG = "#E61A73E8"
 
-        /** 题库数据失效标记：导入新题库后置位，下次匹配强制刷新缓存（v1.7 修复） */
+        /**
+         * 全局题库数据版本（v2.8）：导入/删除题库时自增，所有 AnswerRepository 实例的快照随之失效。
+         * 使用版本号而非布尔标记，避免"加载期间失效被覆盖"的竞态。
+         */
         @Volatile
-        var cacheInvalid = false
+        private var cacheVersion = 0L
+
+        fun invalidateCache() {
+            cacheVersion++
+        }
 
         private val DEFAULT_PALETTE = listOf("#E61A73E8", "#E6174EA6", "#E60FA958")
 
@@ -105,6 +121,26 @@ class AnswerRepository(private val db: AppDatabase) {
 
     suspend fun setOverlayColors(hexList: List<String>) =
         db.appSettingsDao().put(AppSettingsKeys.OVERLAY_COLORS, hexList.joinToString(","))
+
+    // ---------- 双击隐藏设置（v2.5） ----------
+
+    suspend fun doubleTapSettings(): DoubleTapSettings {
+        val dao = db.appSettingsDao()
+        return DoubleTapSettings.parse(
+            enabled = dao.get(AppSettingsKeys.DOUBLE_TAP_HIDE_ENABLED),
+            interval = dao.get(AppSettingsKeys.DOUBLE_TAP_HIDE_INTERVAL_MS),
+            tolerance = dao.get(AppSettingsKeys.DOUBLE_TAP_HIDE_TOLERANCE_DP),
+            zones = dao.get(AppSettingsKeys.DOUBLE_TAP_HIDE_ZONES)
+        )
+    }
+
+    suspend fun saveDoubleTapSettings(s: DoubleTapSettings) {
+        val dao = db.appSettingsDao()
+        dao.put(AppSettingsKeys.DOUBLE_TAP_HIDE_ENABLED, s.enabled.toString())
+        dao.put(AppSettingsKeys.DOUBLE_TAP_HIDE_INTERVAL_MS, s.intervalMs.toString())
+        dao.put(AppSettingsKeys.DOUBLE_TAP_HIDE_TOLERANCE_DP, s.toleranceDp.toString())
+        dao.put(AppSettingsKeys.DOUBLE_TAP_HIDE_ZONES, s.zonesMask.toString())
+    }
 
     /** 单元测试辅助：注入题目列表 */
     fun matchWith(questions: List<QuestionEntity>, stemText: String): MatchResult =

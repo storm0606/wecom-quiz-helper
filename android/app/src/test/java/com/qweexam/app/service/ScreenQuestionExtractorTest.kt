@@ -48,6 +48,7 @@ class ScreenQuestionExtractorTest {
             b.options
         )
         assertEquals("B", b.groundTruth)
+        assertEquals("单选", b.qtype)
     }
 
     @Test
@@ -61,6 +62,7 @@ class ScreenQuestionExtractorTest {
         assertTrue(b.stem.contains("登车作业"))
         assertEquals(mapOf("A" to "正确", "B" to "错误"), b.options)
         assertEquals("B", b.groundTruth)
+        assertEquals("判断", b.qtype)
     }
 
     @Test
@@ -75,5 +77,6 @@ class ScreenQuestionExtractorTest {
         // 多选题 B/C/D 字母未出现在控件树，只有 A 配对成功
         assertEquals(mapOf("A" to "洗车作业"), b.options)
         assertEquals("ABCD", b.groundTruth)
+        assertEquals("多选", b.qtype)
     }
 }

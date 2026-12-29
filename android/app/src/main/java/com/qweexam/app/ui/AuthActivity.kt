@@ -24,6 +24,10 @@ class AuthActivity : AppCompatActivity() {
     private lateinit var binding: ActivityAuthBinding
     private lateinit var repository: AuthRepository
 
+    // v2.8：失败次数过多短暂锁定，增加 6 位 TOTP 暴力尝试成本
+    private var failedAttempts = 0
+    private var lockedUntil = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityAuthBinding.inflate(layoutInflater)
@@ -43,6 +47,16 @@ class AuthActivity : AppCompatActivity() {
     }
 
     private fun doVerify() {
+        val now = System.currentTimeMillis()
+        if (now < lockedUntil) {
+            val seconds = ((lockedUntil - now) / 1000 + 1).toInt()
+            Toast.makeText(
+                this,
+                getString(R.string.auth_too_many_attempts, seconds),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         val code = binding.etCode.text.toString().trim()
         if (code.length != 6) {
             Toast.makeText(this, R.string.auth_code_format_hint, Toast.LENGTH_SHORT).show()
@@ -55,12 +69,29 @@ class AuthActivity : AppCompatActivity() {
             }
             binding.btnVerify.isEnabled = true
             if (ok) {
+                failedAttempts = 0
                 Toast.makeText(this@AuthActivity, R.string.auth_success, Toast.LENGTH_SHORT).show()
                 enterMain()
             } else {
-                Toast.makeText(this@AuthActivity, R.string.auth_failed, Toast.LENGTH_SHORT).show()
+                failedAttempts++
+                if (failedAttempts >= MAX_ATTEMPTS) {
+                    failedAttempts = 0
+                    lockedUntil = System.currentTimeMillis() + LOCKOUT_MS
+                    Toast.makeText(
+                        this@AuthActivity,
+                        getString(R.string.auth_too_many_attempts, (LOCKOUT_MS / 1000).toInt()),
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(this@AuthActivity, R.string.auth_failed, Toast.LENGTH_SHORT).show()
+                }
             }
         }
+    }
+
+    companion object {
+        private const val MAX_ATTEMPTS = 5
+        private const val LOCKOUT_MS = 30_000L
     }
 
     private fun enterMain() {

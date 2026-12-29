@@ -167,4 +167,29 @@ class AnswerMatcherTest {
         assertEquals("ok", r.status)
         assertEquals("乙", r.display)
     }
+
+    @Test
+    fun multi_missingOptionText_fallsBackToRawAnswer() {
+        // v2.8：选项文字缺失时不显示残缺的多选答案，回退原始字母
+        val qs = listOf(
+            QuestionEntity(
+                bankId = 1, seq = "700", qtype = "多选", stem = "残缺选项多选测试",
+                stemNorm = Normalizer.normalize("残缺选项多选测试"),
+                optionA = "甲", optionB = "乙", answer = "ABC"
+            )
+        )
+        val r = AnswerMatcher.match("残缺选项多选测试", qs)
+        assertEquals("ABC", r.display)
+        assertEquals("ok", r.status)
+    }
+
+    @Test
+    fun cancelled_skipsFuzzyAndReturnsMiss() {
+        val r = AnswerMatcher.match(
+            "三权移交是指建设单位将调度指挥权、设施设备使用权和哪种权交给运营单位的行为?",
+            bank,
+            isCancelled = { true }
+        )
+        assertEquals("miss", r.status)
+    }
 }

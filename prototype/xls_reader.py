@@ -314,13 +314,15 @@ def parse_xls_bytes(data):
         elif rid == REC_RK:
             cur[(row, col)] = _fmt_num(_decode_rk(struct.unpack_from("<I", payload, 6)[0]))
         elif rid == REC_MULRK:
+            # 每项结构为 ixfe(2) + RK(4)，列号 = colFirst + 项序号；payload 末尾 2 字节为 colLast
             col_first = struct.unpack_from("<H", payload, 2)[0]
             k = 4
-            while k + 6 <= len(payload):
-                c = struct.unpack_from("<H", payload, k)[0]
+            idx = 0
+            while k + 6 <= len(payload) - 2:
                 rk = struct.unpack_from("<I", payload, k + 2)[0]
-                cur[(row, c)] = _fmt_num(_decode_rk(rk))
+                cur[(row, col_first + idx)] = _fmt_num(_decode_rk(rk))
                 k += 6
+                idx += 1
         elif rid == REC_FORMULA:
             cached = payload[6:14]
             if cached[6:8] == b"\xff\xff":

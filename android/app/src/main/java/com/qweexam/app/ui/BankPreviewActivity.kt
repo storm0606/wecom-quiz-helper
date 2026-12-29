@@ -3,6 +3,7 @@ package com.qweexam.app.ui
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.TableLayout
 import android.widget.TableRow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withContext
  * 题库内容读取（v2.4）：选择某题库后，以表格形式抽查导入结果 ——
  * 表头与字段逐列对应（题型/题目/选项A–F/答案），每种题型最多展示前 5 题，
  * 用于核对列映射是否正确。
+ * v2.8：按题型 LIMIT 5 抽样 + 聚合计数，不再把整库题目加载进内存。
  */
 class BankPreviewActivity : AppCompatActivity() {
 
@@ -37,38 +39,58 @@ class BankPreviewActivity : AppCompatActivity() {
             return
         }
         val bankName = intent.getStringExtra(EXTRA_BANK_NAME).orEmpty()
-        supportActionBar?.setTitle(bankName.ifEmpty { getString(R.string.bank_preview_title) })
+        binding.tvBankName.text = bankName
+        binding.tvBankName.visibility = if (bankName.isEmpty()) View.GONE else View.VISIBLE
+        binding.btnBack.setOnClickListener { finish() }
         load(bankId)
     }
 
     private fun load(bankId: Long) {
         lifecycleScope.launch {
-            val rows = withContext(Dispatchers.IO) {
-                AppDatabase.get(this@BankPreviewActivity)
-                    .questionDao().getByBank(bankId).sortedBy { it.id }
+            val loaded = withContext(Dispatchers.IO) {
+                val dao = AppDatabase.get(this@BankPreviewActivity).questionDao()
+                val samples = BankPreviewModel.TYPE_ORDER.mapNotNull { t ->
+                    val rows = dao.getByBankTypeLimit(bankId, t, SAMPLE_PER_TYPE)
+                    if (rows.isEmpty()) null else t to rows
+                }
+                val counts = dao.countsByType(bankId).associate { it.qtype.ifBlank { "未知" } to it.count }
+                samples to counts
             }
-            if (rows.isEmpty()) {
+            val (samples, counts) = loaded
+            val total = counts.values.sum()
+            if (total == 0) {
                 binding.tvSummary.text = getString(R.string.bank_preview_empty)
                 return@launch
             }
-            buildTable(rows)
+            buildTable(samples, total, counts)
         }
     }
 
-    private fun buildTable(rows: List<QuestionEntity>) {
-        val cols = BankPreviewModel.tableColumns(rows)
-        val counts = BankPreviewModel.typeCounts(rows)
-            .joinToString(" · ") { getString(R.string.bank_preview_type_count, it.first, it.second) }
-        binding.tvSummary.text = getString(R.string.bank_preview_summary, rows.size) +
-            (if (counts.isEmpty()) "" else "\n$counts")
+    private fun buildTable(
+        samples: List<Pair<String, List<QuestionEntity>>>,
+        total: Int,
+        counts: Map<String, Int>
+    ) {
+        val countRows = BankPreviewModel.TYPE_ORDER.mapNotNull { t ->
+            val c = counts[t] ?: 0
+            if (c > 0) t to c else null
+        }
+        val countText = countRows.joinToString(" · ") {
+            getString(R.string.bank_preview_type_count, it.first, it.second)
+        }
+        binding.tvSummary.text = getString(R.string.bank_preview_summary, total) +
+            (if (countText.isEmpty()) "" else "\n$countText")
 
         val table: TableLayout = binding.tblPreview
+        // 表头列：以抽样题目判断哪些选项列非空（预览页仅展示抽样，列集合与数据库字段对应）
+        val sampleRows = samples.flatMap { it.second }
+        val cols = BankPreviewModel.tableColumns(sampleRows)
         // 表头行（灰底加粗；isAnswer=false 表头不染色）
         table.addView(buildRow(cols.map { it.header to it.header }, header = true, alt = false))
         // 数据行：按题型抽样（每类最多前 5 题），交替底色、答案列浅黄高亮便于核对
         var alt = false
-        for ((_, group) in BankPreviewModel.sampleByType(rows)) {
-            for (q in group) {
+        for ((_, rows) in samples) {
+            for (q in rows) {
                 table.addView(
                     buildRow(
                         cols.map { col -> col.value(q) to col.header },
@@ -106,8 +128,11 @@ class BankPreviewActivity : AppCompatActivity() {
         isAnswer: Boolean
     ): TextView = TextView(this).apply {
         this.text = text
-        textSize = if (header) 13f else 12f
-        setTypeface(null, if (header) Typeface.BOLD else Typeface.NORMAL)
+        textSize = if (header) 12f else 12f
+        typeface = Typeface.create(
+            if (header) "sans-serif-medium" else "sans-serif", Typeface.NORMAL
+        )
+        setLineSpacing(dp(3).toFloat(), 1f)
         setTextColor(getColor(if (header) R.color.table_header_text else R.color.table_text))
         val bg = when {
             header -> R.color.table_header_bg
@@ -117,8 +142,8 @@ class BankPreviewActivity : AppCompatActivity() {
         }
         setBackgroundColor(getColor(bg))
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        setPadding(dp(8), dp(6), dp(8), dp(6))
-        minHeight = dp(36)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        minHeight = dp(44)
         layoutParams = TableRow.LayoutParams(dp(widthDp), ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
@@ -127,5 +152,6 @@ class BankPreviewActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_BANK_ID = "bank_id"
         const val EXTRA_BANK_NAME = "bank_name"
+        private const val SAMPLE_PER_TYPE = 5
     }
 }

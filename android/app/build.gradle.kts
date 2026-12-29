@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -5,6 +6,16 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.ksp)
 }
+
+// v2.8：发布签名口令从 android/local.properties（已 gitignore）或环境变量读取，不再明文写入版本库
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun signingSecret(key: String, env: String): String =
+    (localProps.getProperty(key) ?: System.getenv(env) ?: "").ifEmpty {
+        throw GradleException("缺少发布签名配置 $key：请在 android/local.properties 或环境变量 $env 中配置")
+    }
 
 android {
     namespace = "com.qweexam.app"
@@ -14,8 +25,8 @@ android {
         applicationId = "com.qweexam.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "2.4"
+        versionCode = 20
+        versionName = "2.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -27,12 +38,12 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
-        // v1.0 发布签名（密钥库务必妥善备份！口令见 docs/发布说明.md）
+        // v1.0 发布签名（密钥库务必妥善备份！口令已移至 android/local.properties / 环境变量）
         create("release") {
             storeFile = file("release.keystore")
-            storePassword = "qweexam2026"
-            keyAlias = "qweexam"
-            keyPassword = "qweexam2026"
+            storePassword = signingSecret("release.storePassword", "QWE_RELEASE_STORE_PASSWORD")
+            keyAlias = signingSecret("release.keyAlias", "QWE_RELEASE_KEY_ALIAS")
+            keyPassword = signingSecret("release.keyPassword", "QWE_RELEASE_KEY_PASSWORD")
         }
     }
 

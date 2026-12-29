@@ -1,17 +1,85 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="Theme.QWeExam" parent="Theme.Material3.DayNight.NoActionBar">
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.QWeExam" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">@color/qwe_primary</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">@color/qwe_accent</item>
+        <item name="colorOnPrimary">@color/qwe_on_primary</item>
+        <item name="colorPrimaryContainer">@color/qwe_accent</item>
+        <item name="colorOnPrimaryContainer">@color/qwe_accent_ink</item>
+        <item name="colorSecondary">@color/qwe_primary</item>
+        <item name="colorOnSecondary">@color/qwe_on_primary</item>
+        <item name="colorSecondaryContainer">@color/qwe_accent</item>
+        <item name="colorOnSecondaryContainer">@color/qwe_accent_ink</item>
+        <item name="colorSurface">@color/qwe_surface</item>
+        <item name="colorOnSurface">@color/qwe_text_primary</item>
+        <item name="colorSurfaceVariant">@color/qwe_surface_raised</item>
+        <item name="colorOnSurfaceVariant">@color/qwe_text_secondary</item>
+        <item name="colorOutline">@color/qwe_hairline_strong</item>
+        <item name="android:colorBackground">@color/qwe_bg</item>
+        <item name="colorControlNormal">@color/qwe_text_secondary</item>
+        <item name="colorControlActivated">@color/qwe_primary</item>
+        <item name="colorControlHighlight">#141F1B16</item>
+        <item name="android:windowBackground">@color/qwe_bg</item>
+        <item name="android:statusBarColor">@color/qwe_bg</item>
+        <item name="android:navigationBarColor">@color/qwe_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="materialButtonStyle">@style/Widget.QWeExam.Button</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.QWeExam.Dialog</item>
+        <item name="android:fontFamily">sans-serif</item>
     </style>
 
-    <!-- 导入/题库管理页强制明亮主题（v1.1：现代化明亮 UI） -->
-    <style name="Theme.QWeExam.Light" parent="Theme.Material3.Light.NoActionBar">
+    <!-- 导入/题库管理页（与首页同一纸面体系） -->
+    <style name="Theme.QWeExam.Light" parent="Theme.QWeExam" />
+
+    <style name="Widget.QWeExam.Button" parent="Widget.Material3.Button">
+        <item name="cornerRadius">10dp</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="iconSize">20dp</item>
+        <item name="iconPadding">8dp</item>
+    </style>
+
+    <style name="Widget.QWeExam.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="cornerRadius">10dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/qwe_text_primary</item>
+        <item name="backgroundTint">@color/qwe_surface</item>
+        <item name="strokeColor">@color/qwe_hairline_strong</item>
+        <item name="iconTint">@color/qwe_text_primary</item>
+        <item name="iconSize">18dp</item>
+        <item name="iconPadding">8dp</item>
+    </style>
+
+    <style name="Widget.QWeExam.Button.Segment" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="cornerRadius">10dp</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:paddingLeft">8dp</item>
+        <item name="android:paddingRight">8dp</item>
+        <item name="android:insetTop">0dp</item>
+        <item name="android:insetBottom">0dp</item>
+        <item name="strokeColor">@color/qwe_hairline_strong</item>
+    </style>
+
+    <style name="ThemeOverlay.QWeExam.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="android:windowBackground">@drawable/bg_dialog</item>
         <item name="colorPrimary">@color/qwe_primary</item>
-        <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">@color/qwe_accent</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="colorSurface">@color/qwe_surface</item>
+        <item name="colorOnSurface">@color/qwe_text_primary</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.QWeExam.Dialog</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
+
+    <style name="ShapeAppearance.QWeExam.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
     </style>
 </resources>

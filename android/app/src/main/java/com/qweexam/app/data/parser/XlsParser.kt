@@ -308,12 +308,16 @@ object XlsParser {
                         REC_NUMBER -> cur[row to col] = fmtNum(leDouble(payload, 6))
                         REC_RK -> cur[row to col] = fmtNum(decodeRk(u32(payload, 6)))
                         REC_MULRK -> {
+                            // v2.8 修复：MULRK 每项结构为 ixfe(2) + RK(4)，此前把 ixfe 误当列号；
+                            // 正确列号 = colFirst + 项序号（payload 末尾 2 字节为 colLast）
+                            val colFirst = u16(payload, 2)
                             var k = 4
-                            while (k + 6 <= payload.size) {
-                                val c = u16(payload, k)
+                            var idx = 0
+                            while (k + 6 <= payload.size - 2) {
                                 val rk = u32(payload, k + 2)
-                                cur[row to c] = fmtNum(decodeRk(rk))
+                                cur[row to (colFirst + idx)] = fmtNum(decodeRk(rk))
                                 k += 6
+                                idx++
                             }
                         }
                         REC_FORMULA -> {

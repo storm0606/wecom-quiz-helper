@@ -73,35 +73,76 @@ object AnswerMatcher {
         return 2.0 * prev[m] / (n + m)
     }
 
-    /** 匹配并生成 v1 显示答案 */
-    fun match(stemText: String, questions: List<QuestionEntity>): MatchResult {
+    private fun cancelledResult() = MatchResult("未命中题库（可尝试补题库或 OCR 兜底）", "miss", "none", null, null)
+
+    /**
+     * 题型软过滤（v2.9）：屏幕识别到题型时优先同题型候选；
+     * 过滤后为空（题库题型缺失/写错，或屏幕题型改版没读到时）自动回退全量候选，
+     * 保证题型信息永远只是“锦上添花”，不会导致可用性下降。
+     */
+    private fun preferType(cands: List<QuestionEntity>, screenQtype: String?): List<QuestionEntity> {
+        if (screenQtype.isNullOrBlank()) return cands
+        val same = cands.filter { it.qtype == screenQtype }
+        return same.ifEmpty { cands }
+    }
+
+    /** 匹配并生成 v1 显示答案（isCancelled 为 true 时提前结束，避免切题后旧任务空耗 CPU） */
+    fun match(
+        stemText: String,
+        questions: List<QuestionEntity>,
+        screenQtype: String? = null,
+        isCancelled: () -> Boolean = { false }
+    ): MatchResult {
         val ns = Normalizer.normalize(stemText)
         if (ns.isEmpty()) return MatchResult("未命中题库", "miss", "none", null, null)
 
         // 1) 精确
-        val exact = questions.filter { it.stemNorm == ns }
-        if (exact.isNotEmpty()) return resolve(exact, "exact")
+        val exact = ArrayList<QuestionEntity>()
+        for (q in questions) {
+            if (q.stemNorm == ns) exact.add(q)
+        }
+        if (exact.isNotEmpty()) return resolve(preferType(exact, screenQtype), "exact")
 
-        // 2) 包含：屏幕文本可能是题干+选项混在一起的大文本块
-        val contain = questions
-            .filter { it.stemNorm.length >= 6 && ns.contains(it.stemNorm) }
-            .sortedByDescending { it.stemNorm.length }
-        if (contain.isNotEmpty()) return resolve(contain, "contain")
+        // 2) 包含：
+        //    - 前缀匹配：屏幕文本以题库题干开头（题干后混入选项文字），强信号；不限题干长度，
+        //      修复短题干（如“服务人员应”5 字）被 >=6 门槛排除后误命中他题的问题；
+        //    - 普通子串：屏幕文本中间包含完整题干（保留原 >=6 门槛）。
+        val prefix = ArrayList<QuestionEntity>()
+        val inner = ArrayList<QuestionEntity>()
+        for ((i, q) in questions.withIndex()) {
+            if (i and 63 == 0 && isCancelled()) return cancelledResult()
+            val sn = q.stemNorm
+            if (sn.isEmpty()) continue
+            if (ns.startsWith(sn)) {
+                prefix.add(q)
+            } else if (sn.length >= 6 && ns.contains(sn)) {
+                inner.add(q)
+            }
+        }
+        if (prefix.isNotEmpty() || inner.isNotEmpty()) {
+            // 先按屏幕题型软过滤（过滤为空回退全量），再优先前缀候选，最后按题干长度降序
+            val chosen = preferType(prefix + inner, screenQtype)
+            val prefixChosen = chosen.filter { it in prefix }
+            val ordered = (if (prefixChosen.isNotEmpty()) prefixChosen else chosen)
+                .sortedByDescending { it.stemNorm.length }
+            return resolve(ordered, "contain")
+        }
 
         // 3) 模糊：长度粗筛 + LCS 相似度
-        val fuzzy = questions
-            .filter {
-                it.stemNorm.isNotEmpty() &&
-                    it.stemNorm.length * 0.6 <= ns.length &&
-                    ns.length <= it.stemNorm.length * 1.8
-            }
-            .map { it to lcsRatio(ns, it.stemNorm) }
-            .filter { it.second >= RATIO_THRESHOLD }
-            .sortedByDescending { it.second }
-            .map { it.first }
-        if (fuzzy.isNotEmpty()) return resolve(fuzzy, "fuzzy")
+        val fuzzy = ArrayList<Pair<QuestionEntity, Double>>()
+        for ((i, q) in questions.withIndex()) {
+            if (i and 31 == 0 && isCancelled()) return cancelledResult()
+            val len = q.stemNorm.length
+            if (len == 0 || len * 0.6 > ns.length || ns.length > len * 1.8) continue
+            val ratio = lcsRatio(ns, q.stemNorm)
+            if (ratio >= RATIO_THRESHOLD) fuzzy.add(q to ratio)
+        }
+        if (fuzzy.isNotEmpty()) {
+            fuzzy.sortByDescending { it.second }
+            return resolve(preferType(fuzzy.map { it.first }, screenQtype), "fuzzy")
+        }
 
-        return MatchResult("未命中题库（可尝试补题库或 OCR 兜底）", "miss", "none", null, null)
+        return cancelledResult()
     }
 
     private fun resolve(cands: List<QuestionEntity>, mode: String): MatchResult {
@@ -120,8 +161,9 @@ object AnswerMatcher {
             "单选" -> opts[q.answer] ?: q.answer
             "多选" -> {
                 val letters = q.answer.filter { it in "ABCDEF" }
-                val texts = letters.mapNotNull { opts[it.toString()]?.trim() }.filter { it.isNotEmpty() }
-                if (texts.isNotEmpty()) {
+                val texts = letters.mapNotNull { opts[it.toString()]?.trim()?.takeIf { t -> t.isNotEmpty() } }
+                // v2.8：选项文字缺失时不显示残缺答案（避免只显示部分选项误导作答），回退原始字母
+                if (letters.isNotEmpty() && texts.size == letters.length) {
                     val shown = mutableListOf<String>()
                     for (t in texts) {
                         shown.add(
