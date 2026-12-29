@@ -149,14 +149,20 @@ object AnswerMatcher {
             return resolve(ordered, "contain")
         }
 
-        // 3) 模糊：长度粗筛 → 字符集合上界剪枝 → 阈值剪枝 LCS
-        val nsChars = ns.toCharArray().sorted().toCharArray()
+        // 3) 模糊：必要条件长度界 → 桶交集上界剪枝 → 阈值剪枝 LCS
+        //    必要条件：LCS ≤ min(n,m) 且 2*LCS/(n+m) ≥ RATIO ⇒ 2*min/(n+m) ≥ RATIO
+        val nsLen = ns.length
+        val sketch = index.buildSketch(ns)
         val fuzzy = ArrayList<Pair<QuestionEntity, Double>>()
         for ((i, q) in questions.withIndex()) {
             if (i and 31 == 0 && isCancelled()) return cancelledResult()
             val len = q.stemNorm.length
-            if (len == 0 || len * 0.6 > ns.length || ns.length > len * 1.8) continue
-            if (!index.passesCharBound(i, nsChars, ns.length, RATIO_THRESHOLD)) continue
+            if (len == 0) continue
+            val minLen = minOf(len, nsLen)
+            val total = len + nsLen
+            if (2.0 * minLen + 1e-9 < RATIO_THRESHOLD * total) continue
+            val minLcs = kotlin.math.ceil(RATIO_THRESHOLD * total / 2.0 - 1e-9).toInt()
+            if (!index.passesBucketBound(i, sketch, minLcs)) continue
             val ratio = lcsRatioBounded(ns, q.stemNorm) ?: continue
             fuzzy.add(q to ratio)
         }
