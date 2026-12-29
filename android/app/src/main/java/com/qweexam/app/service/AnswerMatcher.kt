@@ -149,10 +149,11 @@ object AnswerMatcher {
             return resolve(ordered, "contain")
         }
 
-        // 3) 模糊：必要条件长度界 → 桶交集上界剪枝 → 阈值剪枝 LCS
+        // 3) 模糊：必要条件长度界 → 桶交集上界剪枝 → 位并行 LCS（超长题干回退阈值剪枝 DP）
         //    必要条件：LCS ≤ min(n,m) 且 2*LCS/(n+m) ≥ RATIO ⇒ 2*min/(n+m) ≥ RATIO
         val nsLen = ns.length
         val sketch = index.buildSketch(ns)
+        var queryMask: Pair<CharArray, LongArray>? = null
         val fuzzy = ArrayList<Pair<QuestionEntity, Double>>()
         for ((i, q) in questions.withIndex()) {
             if (i and 31 == 0 && isCancelled()) return cancelledResult()
@@ -163,8 +164,21 @@ object AnswerMatcher {
             if (2.0 * minLen + 1e-9 < RATIO_THRESHOLD * total) continue
             val minLcs = kotlin.math.ceil(RATIO_THRESHOLD * total / 2.0 - 1e-9).toInt()
             if (!index.passesBucketBound(i, sketch, minLcs)) continue
-            val ratio = lcsRatioBounded(ns, q.stemNorm) ?: continue
-            fuzzy.add(q to ratio)
+            val lcs: Int
+            val docBits = index.lcsDocBit(i, ns)
+            if (docBits != null) {
+                lcs = docBits
+            } else if (nsLen <= 64) {
+                // 题干超长（>64）：改用屏幕文本（≤64）做 bitmask 模式
+                val table = queryMask ?: QuestionIndex.buildMaskTable(ns).also { queryMask = it }
+                lcs = QuestionIndex.lcsBit(q.stemNorm, table.first, table.second)
+            } else {
+                val ratio = lcsRatioBounded(ns, q.stemNorm) ?: continue
+                if (ratio >= RATIO_THRESHOLD) fuzzy.add(q to ratio)
+                continue
+            }
+            val ratio = 2.0 * lcs / total
+            if (ratio >= RATIO_THRESHOLD) fuzzy.add(q to ratio)
         }
         if (fuzzy.isNotEmpty()) {
             fuzzy.sortByDescending { it.second }

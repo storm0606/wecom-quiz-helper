@@ -19,11 +19,16 @@ class QuestionIndex(val questions: List<QuestionEntity>) {
     private val singleCharQuestions: List<Pair<Char, QuestionEntity>>
     /** 每题的字符哈希桶计数（长度 BUCKETS）；桶交集 ≥ 真实字符多重集交集 ≥ LCS，可安全做上界 */
     private val bucketCounts: Array<IntArray>
+    /** 题干长度 ≤64 时的字符位掩码表（位并行 LCS 用），超长题干为 null */
+    private val docChars: Array<CharArray?>
+    private val docMasks: Array<LongArray?>
 
     init {
         val buckets = HashMap<Long, MutableList<Int>>()
         val singles = ArrayList<Pair<Char, QuestionEntity>>()
         val counts = Array(questions.size) { EMPTY_COUNTS.copyOf() }
+        val chars = arrayOfNulls<CharArray>(questions.size)
+        val masks = arrayOfNulls<LongArray>(questions.size)
         for ((i, q) in questions.withIndex()) {
             val s = q.stemNorm
             if (s.isNotEmpty()) {
@@ -34,11 +39,18 @@ class QuestionIndex(val questions: List<QuestionEntity>) {
                 }
                 val c = counts[i]
                 for (ch in s) c[bucketOf(ch)]++
+                if (s.length <= MAX_BIT_LEN) {
+                    val table = buildMaskTable(s)
+                    chars[i] = table.first
+                    masks[i] = table.second
+                }
             }
         }
         byPrefix2 = buckets.mapValues { it.value.toIntArray() }
         singleCharQuestions = singles
         bucketCounts = counts
+        docChars = chars
+        docMasks = masks
     }
 
     private fun bigramKey(a: Char, b: Char): Long = (a.code.toLong() shl 16) or b.code.toLong()
@@ -124,12 +136,55 @@ class QuestionIndex(val questions: List<QuestionEntity>) {
         return common >= minLcs
     }
 
+    /**
+     * 位并行 LCS（Hyyrö）：以本题干为 bitmask 模式（长度 ≤64），扫描屏幕文本 O(len(query))。
+     * 题干超长（>64）返回 null，由调用方换用查询做模式或回退 DP。
+     */
+    fun lcsDocBit(docIdx: Int, query: CharSequence): Int? {
+        val chars = docChars[docIdx] ?: return null
+        val masks = docMasks[docIdx] ?: return null
+        return lcsBit(query, chars, masks)
+    }
+
     companion object {
         private const val BUCKETS = 64
+        private const val MAX_BIT_LEN = 64
         private val EMPTY_COUNTS = IntArray(BUCKETS)
 
         /** 字符 -> 桶（取乘法哈希高 6 位，CJK 码点连续分布也能打散） */
         private fun bucketOf(c: Char): Int =
             ((c.code * 0x9E3779B1.toInt()) ushr 26) and (BUCKETS - 1)
+
+        /** 为模式串构建去重排序字符表 + 每个字符出现位置的 bitmask（仅长度 ≤64 使用） */
+        fun buildMaskTable(pattern: String): Pair<CharArray, LongArray> {
+            val sorted = pattern.toCharArray().sorted()
+            val unique = if (sorted.isEmpty()) CharArray(0) else {
+                val u = CharArray(sorted.size)
+                var n = 0
+                for (c in sorted) {
+                    if (n == 0 || u[n - 1] != c) u[n++] = c
+                }
+                u.copyOf(n)
+            }
+            val masks = LongArray(unique.size)
+            for (i in pattern.indices) {
+                val pos = java.util.Arrays.binarySearch(unique, pattern[i])
+                masks[pos] = masks[pos] or (1L shl i)
+            }
+            return unique to masks
+        }
+
+        /** 位并行 LCS 长度：模式串长度必须 ≤64（否则高位会溢出，调用方应回退） */
+        fun lcsBit(iter: CharSequence, patternChars: CharArray, patternMasks: LongArray): Int {
+            var s = 0L
+            for (ch in iter) {
+                val pos = java.util.Arrays.binarySearch(patternChars, ch)
+                val match = if (pos >= 0) patternMasks[pos] else 0L
+                val x = match or s
+                val y = (s shl 1) or 1L
+                s = x and (x - y).inv()
+            }
+            return java.lang.Long.bitCount(s)
+        }
     }
 }
