@@ -6,6 +6,7 @@ import com.qweexam.app.data.db.QuestionEntity
 import com.qweexam.app.service.AnswerMatcher
 import com.qweexam.app.service.DoubleTapSettings
 import com.qweexam.app.service.MatchResult
+import com.qweexam.app.service.QuestionIndex
 
 /**
  * 答题匹配仓库（v1.2 起支持匹配范围设置；v2.8 并发安全快照缓存）。
@@ -14,8 +15,10 @@ import com.qweexam.app.service.MatchResult
  */
 class AnswerRepository(private val db: AppDatabase) {
 
-    /** 不可变题目快照：整体原子替换，避免并发读写非 volatile 字段产生可见性问题 */
-    private class Snapshot(val key: String, val version: Long, val questions: List<QuestionEntity>)
+    /** 不可变题目索引快照：整体原子替换，避免并发读写非 volatile 字段产生可见性问题 */
+    private class Snapshot(val key: String, val version: Long, val index: QuestionIndex)
+
+    private data class MatchSettings(val mode: String, val bankId: Long?)
 
     @Volatile
     private var snapshot: Snapshot? = null
@@ -26,6 +29,7 @@ class AnswerRepository(private val db: AppDatabase) {
 
     suspend fun setMatchMode(mode: String) {
         db.appSettingsDao().put(AppSettingsKeys.MATCH_MODE, mode)
+        settingsCache = null
     }
 
     suspend fun currentBankId(): Long? =
@@ -36,24 +40,35 @@ class AnswerRepository(private val db: AppDatabase) {
         invalidateCache()
     }
 
+    /**
+     * v2.9：匹配范围/当前题库内存缓存，避免每道题都查两次 Room（切题都在读设置是主要隐藏延迟之一）。
+     * 写入设置或导入/删除题库时清空，保证与原行为一致。
+     */
+    private suspend fun loadSettings(): MatchSettings {
+        settingsCache?.let { return it }
+        val loaded = MatchSettings(matchMode(), currentBankId())
+        settingsCache = loaded
+        return loaded
+    }
+
     /** 按当前设置加载题目缓存；版本变化（导入/删除题库）后自动重载 */
-    private suspend fun ensureLoaded(): List<QuestionEntity> {
-        val mode = matchMode()
-        val currentBank = currentBankId()
-        val key = if (mode == "all") "all" else "bank:$currentBank"
+    private suspend fun ensureLoaded(): QuestionIndex {
+        val settings = loadSettings()
+        val key = if (settings.mode == "all") "all" else "bank:${settings.bankId}"
         val version = cacheVersion
         val cached = snapshot
         if (cached != null && cached.key == key && cached.version == version) {
-            return cached.questions
+            return cached.index
         }
-        val questions = if (mode == "all") {
+        val questions = if (settings.mode == "all") {
             db.questionDao().getAll()
         } else {
-            currentBank?.let { db.questionDao().getByBank(it) } ?: emptyList()
+            settings.bankId?.let { db.questionDao().getByBank(it) } ?: emptyList()
         }
         // 快照记录读取前的版本：若加载期间发生了失效，下次调用会因版本不一致而重载
-        snapshot = Snapshot(key, version, questions)
-        return questions
+        val index = QuestionIndex(questions)
+        snapshot = Snapshot(key, version, index)
+        return index
     }
 
     /** 题干 -> v1 答案（screenQtype 可选，缺省不影响匹配；isCancelled 供调用方快速切题时提前终止） */
@@ -62,9 +77,9 @@ class AnswerRepository(private val db: AppDatabase) {
         screenQtype: String? = null,
         isCancelled: () -> Boolean = { false }
     ): MatchResult {
-        val qs = ensureLoaded()
-        if (qs.isEmpty()) return MatchResult("请先导入题库", "miss", "none", null, null)
-        return AnswerMatcher.match(stemText, qs, screenQtype, isCancelled)
+        val index = ensureLoaded()
+        if (index.questions.isEmpty()) return MatchResult("请先导入题库", "miss", "none", null, null)
+        return AnswerMatcher.match(stemText, index, screenQtype, isCancelled)
     }
 
     // ---------- 悬浮窗自定义设置（v1.5/v1.6） ----------
@@ -79,8 +94,13 @@ class AnswerRepository(private val db: AppDatabase) {
         @Volatile
         private var cacheVersion = 0L
 
+        /** 匹配范围/当前题库内存缓存（v2.9） */
+        @Volatile
+        private var settingsCache: MatchSettings? = null
+
         fun invalidateCache() {
             cacheVersion++
+            settingsCache = null
         }
 
         private val DEFAULT_PALETTE = listOf("#E61A73E8", "#E6174EA6", "#E60FA958")

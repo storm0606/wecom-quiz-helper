@@ -54,23 +54,34 @@ object AnswerMatcher {
         return t
     }
 
-    /** 最长公共子序列相似度 2*LCS/(len1+len2)（近似 difflib ratio） */
-    private fun lcsRatio(a: String, b: String): Double {
-        if (a.isEmpty() || b.isEmpty()) return 0.0
+    /**
+     * 有阈值剪枝的 LCS 相似度（v2.9）：
+     * - 达到阈值才返回真实 ratio，否则返回 null；
+     * - 逐行计算时若 `当前 LCS + 剩余行数 < 所需最小 LCS` 提前退出，避免整表 O(n*m)。
+     */
+    private fun lcsRatioBounded(a: String, b: String): Double? {
         val n = a.length
         val m = b.length
+        if (n == 0 || m == 0) return null
+        val minLcs = kotlin.math.ceil(RATIO_THRESHOLD * (n + m) / 2.0 - 1e-9).toInt()
+        if (minOf(n, m) < minLcs) return null
         var prev = IntArray(m + 1)
         var cur = IntArray(m + 1)
         for (i in 1..n) {
+            val ai = a[i - 1]
             for (j in 1..m) {
-                cur[j] = if (a[i - 1] == b[j - 1]) prev[j - 1] + 1 else maxOf(prev[j], cur[j - 1])
+                cur[j] = if (ai == b[j - 1]) prev[j - 1] + 1 else maxOf(prev[j], cur[j - 1])
             }
             val tmp = prev
             prev = cur
             cur = tmp
             cur[0] = 0
+            // 剩余 (n - i) 行最多再增加 n - i 个匹配，已不可能达标则提前结束
+            if (prev[m] + (n - i) < minLcs) return null
         }
-        return 2.0 * prev[m] / (n + m)
+        val lcs = prev[m]
+        if (lcs < minLcs) return null
+        return 2.0 * lcs / (n + m)
     }
 
     private fun cancelledResult() = MatchResult("未命中题库（可尝试补题库或 OCR 兜底）", "miss", "none", null, null)
@@ -86,21 +97,30 @@ object AnswerMatcher {
         return same.ifEmpty { cands }
     }
 
-    /** 匹配并生成 v1 显示答案（isCancelled 为 true 时提前结束，避免切题后旧任务空耗 CPU） */
+    /** 兼容旧调用：内部按题目列表临时建索引（生产路径用 AnswerRepository 缓存的 QuestionIndex 重载） */
     fun match(
         stemText: String,
         questions: List<QuestionEntity>,
         screenQtype: String? = null,
         isCancelled: () -> Boolean = { false }
+    ): MatchResult = match(stemText, QuestionIndex(questions), screenQtype, isCancelled)
+
+    /**
+     * 匹配并生成 v1 显示答案（isCancelled 为 true 时提前结束，避免切题后旧任务空耗 CPU）。
+     * v2.9：精确走哈希索引；包含只扫首字符候选桶；模糊先字符集合上界过滤再阈值剪枝 LCS。
+     */
+    fun match(
+        stemText: String,
+        index: QuestionIndex,
+        screenQtype: String? = null,
+        isCancelled: () -> Boolean = { false }
     ): MatchResult {
         val ns = Normalizer.normalize(stemText)
         if (ns.isEmpty()) return MatchResult("未命中题库", "miss", "none", null, null)
+        val questions = index.questions
 
-        // 1) 精确
-        val exact = ArrayList<QuestionEntity>()
-        for (q in questions) {
-            if (q.stemNorm == ns) exact.add(q)
-        }
+        // 1) 精确：哈希索引 O(1)
+        val exact = index.exactCandidates(ns)
         if (exact.isNotEmpty()) return resolve(preferType(exact, screenQtype), "exact")
 
         // 2) 包含：
@@ -109,7 +129,8 @@ object AnswerMatcher {
         //    - 普通子串：屏幕文本中间包含完整题干（保留原 >=6 门槛）。
         val prefix = ArrayList<QuestionEntity>()
         val inner = ArrayList<QuestionEntity>()
-        for ((i, q) in questions.withIndex()) {
+        val candidates = index.containCandidates(ns)
+        for ((i, q) in candidates.withIndex()) {
             if (i and 63 == 0 && isCancelled()) return cancelledResult()
             val sn = q.stemNorm
             if (sn.isEmpty()) continue
@@ -128,14 +149,16 @@ object AnswerMatcher {
             return resolve(ordered, "contain")
         }
 
-        // 3) 模糊：长度粗筛 + LCS 相似度
+        // 3) 模糊：长度粗筛 → 字符集合上界剪枝 → 阈值剪枝 LCS
+        val nsChars = ns.toCharArray().sorted().toCharArray()
         val fuzzy = ArrayList<Pair<QuestionEntity, Double>>()
         for ((i, q) in questions.withIndex()) {
             if (i and 31 == 0 && isCancelled()) return cancelledResult()
             val len = q.stemNorm.length
             if (len == 0 || len * 0.6 > ns.length || ns.length > len * 1.8) continue
-            val ratio = lcsRatio(ns, q.stemNorm)
-            if (ratio >= RATIO_THRESHOLD) fuzzy.add(q to ratio)
+            if (!index.passesCharBound(i, nsChars, ns.length, RATIO_THRESHOLD)) continue
+            val ratio = lcsRatioBounded(ns, q.stemNorm) ?: continue
+            fuzzy.add(q to ratio)
         }
         if (fuzzy.isNotEmpty()) {
             fuzzy.sortByDescending { it.second }

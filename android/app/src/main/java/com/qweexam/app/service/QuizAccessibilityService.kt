@@ -30,8 +30,14 @@ class QuizAccessibilityService : AccessibilityService() {
     companion object {
         private const val TAG = "QWeExam"
         private const val PACKAGE_WEWORK = "com.tencent.wework"
-        /** 内容变更合并窗口：每次事件都重置，保证界面稳定后一定再提取一次（v2.8 不再丢事件） */
-        private const val DEBOUNCE_MS = 450L
+        /**
+         * v2.9：前导 + 尾随两次触发，替代原来的 450ms 静默防抖。
+         * - 前导：事件到来后 120ms 先提取匹配一次（界面基本已渲染），大幅降低感知延迟；
+         * - 尾随：界面变化停止 220ms 后再提取一次校验，防止前导拿到半渲染内容或后续内容变更丢失。
+         * 同一题题干未变时 handleScreen 会直接跳过，重复触发开销极小。
+         */
+        private const val LEADING_DELAY_MS = 120L
+        private const val TRAILING_DEBOUNCE_MS = 220L
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -39,8 +45,13 @@ class QuizAccessibilityService : AccessibilityService() {
     private var repo: AnswerRepository? = null
     private var lastStemNorm = ""
     private var matchJob: Job? = null
+    private var burstActive = false
 
-    private val debounce = Runnable { handleScreen() }
+    private val leadingExtract = Runnable { handleScreen() }
+    private val trailingExtract = Runnable {
+        burstActive = false
+        handleScreen()
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -55,10 +66,13 @@ class QuizAccessibilityService : AccessibilityService() {
         if (event == null) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg != PACKAGE_WEWORK) return
-        // v2.8：切题时事件密集，改为合并调度——重置 450ms 延时而非丢弃事件，
-        // 避免最后一个内容变更事件被 400ms 限频丢掉后停留在旧题/中间态
-        handler.removeCallbacks(debounce)
-        handler.postDelayed(debounce, DEBOUNCE_MS)
+        // v2.9：前导 + 尾随调度（同一轮事件只排一次前导，避免快切题期间频繁空跑；尾随始终取最后一次事件）
+        if (!burstActive) {
+            burstActive = true
+            handler.postDelayed(leadingExtract, LEADING_DELAY_MS)
+        }
+        handler.removeCallbacks(trailingExtract)
+        handler.postDelayed(trailingExtract, TRAILING_DEBOUNCE_MS)
     }
 
     override fun onInterrupt() {
@@ -66,7 +80,9 @@ class QuizAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        handler.removeCallbacks(debounce)
+        handler.removeCallbacks(leadingExtract)
+        handler.removeCallbacks(trailingExtract)
+        burstActive = false
         scope.cancel()
         AnswerStore.serviceConnected.value = false
         super.onDestroy()
