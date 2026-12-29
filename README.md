@@ -9,8 +9,8 @@
 ## 下载安装
 
 - Release 页面：<https://github.com/storm0606/wecom-quiz-helper/releases/latest>
-- 最新已发布（v2.4）APK 直链：<https://github.com/storm0606/wecom-quiz-helper/releases/download/v2.4/qweexam-v2.4-release.apk>
-- v2.9（新图标 + 匹配修复 + 读题性能优化）+ v2.5–v2.8 功能已构建并在真机（Redmi 23049RAD8C / HyperOS Android 15）验证，待发布（Git tag / GitHub Release）；
+- 最新已发布（v2.9）APK 直链：<https://github.com/storm0606/wecom-quiz-helper/releases/download/v2.9/qweexam-v2.9-release.apk>
+- v2.9（新图标 + 匹配修复 + 读题性能优化）已发布，包含 v2.5–v2.8 全部功能；
 - v2.9 图标：亮黄底 + 2×2 粗黑描边选项块（A/B/C + 绿色对勾），源图与候选见 `design/icon-candidates/`；
 - Release 包已开启 **R8 混淆 + 资源压缩**，无明文密钥；同签名覆盖升级保留题库与设备绑定。
 

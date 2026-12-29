@@ -71,6 +71,6 @@
 - v2.5 双击隐藏依赖窗口外 `ACTION_OUTSIDE`（只有按下位置；双击两下也会落到企业微信，需避开选项区）；1px 透明隐藏窗在本机 HyperOS Android 15 已实测通过，其他国产 ROM 需抽样验证；最小缩放贴合效果待双指手动确认
 
 ## 当前状态
-- 已交付至 v2.4（GitHub Release）；v2.5–v2.9 已真机验证并构建 release APK，**待打 tag / 发布**；
+- 已交付至 v2.9（GitHub Release，含 v2.5–v2.8 全部功能；APK：<https://github.com/storm0606/wecom-quiz-helper/releases/download/v2.9/qweexam-v2.9-release.apk>）；
 - 最新 release APK 2.0MB（SHA-256 `af53063214df26bff5cdcbd83dcab0c7092d939c5f27e8ac5a70c0688c4df99a`），已同签名覆盖安装到 Redmi 23049RAD8C / HyperOS 15 验证；
 - v2.8 为全项目代码审查修复版；v2.9 含新图标 + 匹配正确性修复（题型软过滤/前缀优先）+ 读题匹配性能优化（前导防抖/设置缓存/QuestionIndex/位并行 LCS），JVM 单测 **116/116**；构建 release 前需确保 `android/local.properties` 或环境变量提供 `release.storePassword/keyAlias/keyPassword`（口令不入库）。
